@@ -19,10 +19,12 @@ server/     Hono 서버 · 에이전트 어댑터 · PTY · git · 업데이트(
             OS 별 부분은 os/*(셸 · 클립보드 · 이미지 · 휴지통/zip/폴더 열기 · 전원 · 포트 목록 · 권한 · 업데이트 패키지 · 설치 명령)로만 부른다
 web/        React 앱. IDE 창은 `/?ide=<root>` 로 같은 번들을 따로 로드(main.tsx)
             글래스 디자인: index.css 의 @theme 토큰 · .glass · .glass-pop
+            VIBE 터미널 모드(components/term, ⇧⌘T): 나선 분할 창 + 단축어 명령 줄. 명령 해석 · 배치는 lib/term 순수 모듈, 상태는 ~/.vibrato/term.json
             OS 별 부분은 src/platform/*(탭 목록 · 자체 창 · 설정 섹션 · 문구/단축키 표기)로만 부른다. 경로 처리는 lib/paths.ts
 platforms/mac/      electron/(platform.cts, lockScreen.cts, browser.cts: 네이티브 WKWebView) · native/webview(N-API) ·
                     server/os/* · server/lockWatch.ts · web/src/platform/* · 잠금화면 · 브라우저 창 · intro · 권한 화면 · tests/
 platforms/windows/  electron/platform.cts · server/os/*(cmd.exe · PowerShell 기반) · web/src/platform/* · 권한 화면 · tests/
+tui/        텍스트 클라이언트(npm run tui): 실행 중인 서버에 붙어 VIBE 터미널 모드의 명령(web/src/lib/term)을 리눅스 콘솔 · SSH 에서 쓴다
 tests/      공통 node:test. OS 에 묶인 테스트는 platforms/<target>/tests/
 scripts/platform.cjs   stage 조립 · 빌드 · 테스트 · dev (아래 「플랫폼 구조」)
 .github/workflows/     release.yml(버전 태그 → DMG · 윈도우 설치본 릴리스) · ci.yml(main · ci/** push: 두 대상 타입 검사 + 테스트)
@@ -60,6 +62,7 @@ npm run typecheck        # 맥 대상 (윈도우: npm run typecheck:win)
 npm run check:platforms  # 구조 규칙
 npm test                 # 이 OS 의 대상 (맥에서 윈도우 대상: npm run test:win)
 npm run test:ui          # Electron 렌더러 스모크
+npm run tui              # 텍스트 클라이언트 (실행 중인 앱 서버에 붙음, VIBRATO_PORT 로 포트 지정)
 npm run dev              # stage 에서 Vite + 서버, 레포 수정이 따라간다
 npm run build            # dist/ + web/dist/ + build-info
 npm run dist             # build + electron-builder → release/ (DMG, zip). 윈도우: npm run dist:win
