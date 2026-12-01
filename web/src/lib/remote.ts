@@ -23,7 +23,7 @@ export interface RemoteSessionSummary {
   id: string; agent: AgentId; cwd: string; title: string; createdAt: number; lastActivity: number; running: boolean; waiting: number; permissionMode?: string;
 }
 export interface RemoteHistoryRow { agent: AgentId; sessionId: string; title: string; lastModified: number }
-export interface RemoteProjects { favorites: { path: string; name: string }[]; recent: string[] }
+export interface RemoteProjects { favorites: { path: string; name: string; alias?: string }[]; recent: string[] }
 export interface RemoteInfo { host: string; version: string; home: string }
 
 export interface RemoteBridge {

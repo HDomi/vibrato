@@ -13,6 +13,7 @@ import Icon from './Icon';
 import ConfirmDialog from './ConfirmDialog';
 import { toast } from './Toast';
 import { baseName as nameOf } from '../lib/paths';
+import { aliasProblem, normalizeAlias } from '../lib/term/command';
 
 interface Props {
   favorites: Favorites;
@@ -60,13 +61,14 @@ function Tip({ tip }: { tip: { text: string; sub?: string; x: number; y: number 
 }
 
 /** Small floating text field (new group, rename) next to the dock. */
-function Prompt({ at, value, onCommit, onCancel }: { at: { x: number; y: number }; value: string; onCommit: (v: string) => void; onCancel: () => void }) {
+function Prompt({ at, value, placeholder, hint, onCommit, onCancel }: { at: { x: number; y: number }; value: string; placeholder?: string; hint?: string; onCommit: (v: string) => void; onCancel: () => void }) {
   const [draft, setDraft] = useState(value);
   return (
     <div className="glass-pop pop-in fixed z-50 -translate-y-1/2 p-1.5" style={{ left: at.x, top: at.y }}>
-      <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()}
+      <input autoFocus value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()}
         onBlur={() => onCommit(draft)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) onCommit(draft); if (e.key === 'Escape') onCancel(); }}
         className="w-52 rounded-lg bg-black/30 px-2.5 py-1.5 text-[13px] text-zinc-100 outline-none border border-white/10 focus:border-white/30" />
+      {hint && <div className="w-52 px-1 pt-1 text-[11px] leading-snug text-zinc-400">{hint}</div>}
     </div>
   );
 }
@@ -81,7 +83,7 @@ export default memo(function Dock(p: Props) {
   const menu = useContextMenu();
   const nav = useRef<HTMLElement>(null);
   const [tip, setTip] = useState<{ text: string; sub?: string; x: number; y: number } | null>(null);
-  const [prompt, setPrompt] = useState<{ kind: 'newGroup' | 'renameGroup' | 'renameFav'; id?: string; value: string; y: number } | null>(null);
+  const [prompt, setPrompt] = useState<{ kind: 'newGroup' | 'renameGroup' | 'renameFav' | 'aliasFav'; id?: string; value: string; y: number } | null>(null);
   // "Delete all sessions" of a favorite, waiting for Cancel / Confirm.
   const [wipe, setWipe] = useState<Favorite | null>(null);
   const wipeSessions = async (f: Favorite) => {
@@ -119,13 +121,14 @@ export default memo(function Dock(p: Props) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setTip({ text, sub, x: dockRight(), y: r.top + r.height / 2 });
   };
-  const ask = (e: { clientY: number }, kind: 'newGroup' | 'renameGroup' | 'renameFav', value: string, id?: string) => {
+  const ask = (e: { clientY: number }, kind: 'newGroup' | 'renameGroup' | 'renameFav' | 'aliasFav', value: string, id?: string) => {
     setTip(null);
     setPrompt({ kind, id, value, y: e.clientY });
   };
   const commitPrompt = (v: string) => {
     const cur = prompt;
     setPrompt(null);
+    if (cur?.kind === 'aliasFav' && cur.id) { commitAlias(cur.id, cur.value, v); return; }
     const name = v.trim();
     if (!cur || !name || name === cur.value) return;
     if (cur.kind === 'newGroup') apply(api.addFavoriteGroup(name));
@@ -133,9 +136,20 @@ export default memo(function Dock(p: Props) {
     else if (cur.kind === 'renameFav' && cur.id) apply(api.updateFavorite(cur.id, { name }));
   };
 
+  /** Terminal mode alias: empty clears it; a bad or taken one is refused with the reason. */
+  const commitAlias = (path: string, before: string, v: string) => {
+    const alias = normalizeAlias(v);
+    if (alias === before) return;
+    if (alias) {
+      const problem = aliasProblem(alias, favorites, path);
+      if (problem) { toast(t(`alias.problem.${problem}`, { alias }), 'error'); return; }
+    }
+    api.updateFavorite(path, { alias: alias || null }).then(p.onFavoritesChange).catch((err: Error) => toast(err.message, 'error'));
+  };
   const favMenu = (f: Favorite, e: React.MouseEvent): MenuItem[] => [
     { label: t('common.open'), onClick: () => p.onNavigate(f.path) },
     { label: t('common.rename'), onClick: () => ask(e, 'renameFav', f.name, f.path) },
+    { label: f.alias ? t('alias.edit', { alias: f.alias }) : t('alias.set'), onClick: () => ask(e, 'aliasFav', f.alias ?? '', f.path) },
     { separator: true },
     ...groups.filter((g) => g.id !== f.group).map((g) => ({ label: t('sidebar.moveTo', { name: g.name }), onClick: () => apply(api.updateFavorite(f.path, { group: g.id })) })),
     ...(f.group ? [{ label: t('sidebar.moveTop'), onClick: () => apply(api.updateFavorite(f.path, { group: null })) }] : []),
@@ -169,7 +183,7 @@ export default memo(function Dock(p: Props) {
     return (
       <button key={f.path} draggable={!anim} onAnimationEnd={() => { if (anim === 'dock-in') setFresh((s) => { const n = new Set(s); n.delete(f.path); return n; }); }} onDragStart={(e) => { setTip(null); e.dataTransfer.setData(DRAG_FAV, f.path); e.dataTransfer.effectAllowed = 'move'; }}
         onClick={() => p.onNavigate(f.path)} onContextMenu={(e) => { setTip(null); menu.open(e, favMenu(f, e)); }}
-        onMouseEnter={(e) => showTip(e, f.name)} onMouseLeave={() => setTip(null)} aria-label={f.name} aria-current={active || undefined}
+        onMouseEnter={(e) => showTip(e, f.name, f.alias)} onMouseLeave={() => setTip(null)} aria-label={f.name} aria-current={active || undefined}
         className={`relative w-[45px] h-[45px] shrink-0 rounded-full flex items-center justify-center transition-[background-color,box-shadow,transform] duration-200 ease-glass active:scale-95 ${anim} ${active ? 'bg-selected shadow-[0_4px_14px_rgb(0_0_0/.3)]' : 'hover:bg-fill-2'}`}>
         <ProjectIcon path={f.path} name={f.name} size={25} />
         <StatusRing state={p.badge(f.path)} />
@@ -189,7 +203,7 @@ export default memo(function Dock(p: Props) {
         <div className="shrink-0 flex flex-col items-center gap-2 pb-2 mb-1 border-b border-line w-[45px]">
           <button onClick={() => p.onNavigate(current)} aria-label={baseName(current)} aria-current
             onMouseEnter={(e) => showTip(e, baseName(current), t('dock.current'))} onMouseLeave={() => setTip(null)}
-            onContextMenu={(e) => { setTip(null); menu.open(e, [{ label: t('dock.addFavorite'), onClick: () => apply(api.addFavorite(current)) }, { separator: true }, ...commonItems(current)]); }}
+            onContextMenu={(e) => { setTip(null); menu.open(e, [{ label: t('dock.addFavorite'), onClick: () => { void api.addFavorite(current).then((fav) => { p.onFavoritesChange(fav); ask(e, 'aliasFav', '', current); }).catch(() => {}); } }, { separator: true }, ...commonItems(current)]); }}
             className="relative w-[45px] h-[45px] rounded-full flex items-center justify-center bg-selected shadow-[0_4px_14px_rgb(0_0_0/.3)] outline-dashed outline-[1.5px] outline-offset-[3px] outline-white/45">
             <ProjectIcon path={current} name={baseName(current)} size={25} />
             <StatusRing state={p.badge(current)} />
@@ -228,7 +242,8 @@ export default memo(function Dock(p: Props) {
       </div>
       {recentOpen && <RecentSessions anchor={nav} onResume={(s) => { setRecentOpen(false); p.onResumeSession(s); }} onClose={() => setRecentOpen(false)} />}
       <Tip tip={tip} />
-      {prompt && <Prompt at={{ x: dockRight(), y: prompt.y }} value={prompt.value} onCommit={commitPrompt} onCancel={() => setPrompt(null)} />}
+      {prompt && <Prompt key={prompt.kind + (prompt.id ?? '')} at={{ x: dockRight(), y: prompt.y }} value={prompt.value} onCommit={commitPrompt} onCancel={() => setPrompt(null)}
+        {...(prompt.kind === 'aliasFav' ? { placeholder: t('alias.placeholder'), hint: t('alias.hint') } : {})} />}
       {wipe && <ConfirmDialog danger message={t('sidebar.deleteSessions.confirm', { name: wipe.name })} confirmLabel={t('common.ok')}
         onConfirm={() => wipeSessions(wipe)} onClose={() => setWipe(null)} />}
     </nav>

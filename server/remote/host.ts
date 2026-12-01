@@ -574,7 +574,7 @@ class Conn {
         return { host: os.hostname(), version: readBuildInfo().version, home: os.homedir() };
       case 'projects': {
         const cfg = await loadConfig();
-        return { favorites: cfg.favorites.map((f) => ({ path: f.path, name: f.name })), recent: cfg.recent };
+        return { favorites: cfg.favorites.map((f) => ({ path: f.path, name: f.name, ...(f.alias ? { alias: f.alias } : {}) })), recent: cfg.recent };
       }
       case 'sessions':
         return reg.summaries();

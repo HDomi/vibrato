@@ -17,6 +17,8 @@ export interface Favorite {
   name: string;
   /** Group id, or undefined for top level. */
   group?: string;
+  /** Short name for the terminal mode's command line ("fr" for frontend-service); lowercase letters, unique. */
+  alias?: string;
 }
 
 export interface FavoriteGroup {

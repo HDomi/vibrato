@@ -44,6 +44,7 @@ import type { RemoteHost } from './remote/host.js';
 import { openSettingsPane, PermissionsError, permissionsSnapshot, removeClaudeRule, removeCodexRule, requestPermission, resetPermission, type ClaudeList } from './permissions.js';
 import { ScheduleError } from './schedule.js';
 import { cleanFormTypes, FormTypeError } from '../web/src/lib/promptForm.js';
+import { aliasProblem, normalizeAlias } from '../web/src/lib/term/command.js';
 import { FEATURES } from './os/features.js';
 import { registerOsRoutes } from './os/routes.js';
 import { OPEN_TARGETS, openFolder, type OpenTarget } from './os/files.js';
@@ -267,13 +268,20 @@ export function createApp(registry?: SessionRegistry, port = PORT, scheduler?: S
   });
   app.get('/api/favorites', async (c) => c.json(favPayload(await loadConfig())));
   app.patch('/api/favorites', async (c) => {
-    const body = await c.req.json<{ path: string; name?: string; group?: string | null }>();
+    const body = await c.req.json<{ path: string; name?: string; group?: string | null; alias?: string | null }>();
     const abs = resolvePath(body.path);
     const cfg = await loadConfig();
+    const alias = typeof body.alias === 'string' ? normalizeAlias(body.alias) : undefined;
+    if (alias) {
+      const problem = aliasProblem(alias, cfg.favorites, abs);
+      if (problem) return c.json({ error: `Alias ${problem}`, code: `ALIAS_${problem.toUpperCase()}` }, 400);
+    }
     cfg.favorites = cfg.favorites.map((f) => {
       if (f.path !== abs) return f;
       const next = { ...f };
       if (typeof body.name === 'string' && body.name.trim()) next.name = body.name.trim();
+      if (body.alias === null || alias === '') delete next.alias;
+      else if (alias) next.alias = alias;
       if (body.group === null) delete next.group;
       else if (typeof body.group === 'string' && cfg.groups.some((g) => g.id === body.group)) next.group = body.group;
       return next;
@@ -300,7 +308,7 @@ export function createApp(registry?: SessionRegistry, port = PORT, scheduler?: S
     const id = c.req.query('id') ?? '';
     const cfg = await loadConfig();
     cfg.groups = cfg.groups.filter((g) => g.id !== id);
-    cfg.favorites = cfg.favorites.map((f) => (f.group === id ? { path: f.path, name: f.name } : f));
+    cfg.favorites = cfg.favorites.map((f) => { if (f.group !== id) return f; const { group: _, ...rest } = f; return rest; });
     await saveConfig(cfg);
     return c.json(favPayload(cfg));
   });

@@ -2069,6 +2069,13 @@ const en: Record<string, string> = {
   'browser.storage.none': 'Nothing stored for this page.',
   'settings.browserTools': 'Browser tools for agents',
   'settings.browserToolsNote': 'Sessions started here get the Vibrato browser tools (snapshot, click, type, measure, screenshots and visual diff, mobile sizes, console, network with mocking, storage and cookies, performance, accessibility, Playwright export). Each session drives the in-app browser window with its own coloured cursor, so you see what it does, and pages you signed in to stay signed in. Applies to new sessions.',
+  'alias.set': 'Set alias…',
+  'alias.edit': 'Alias: {alias}…',
+  'alias.placeholder': 'alias (e.g. fr)',
+  'alias.hint': 'For the terminal mode: 2+ lowercase English letters, not used by another favorite. Empty removes it.',
+  'alias.problem.format': '"{alias}": use 2 to 16 lowercase English letters.',
+  'alias.problem.reserved': '"{alias}" is a terminal mode command. Pick another alias.',
+  'alias.problem.taken': '"{alias}" is already used by another favorite.',
 };
 
 const ko: Record<string, string> = {
@@ -4118,6 +4125,13 @@ const ko: Record<string, string> = {
   'browser.storage.none': '이 페이지에 저장된 항목이 없습니다.',
   'settings.browserTools': '에이전트 브라우저 도구',
   'settings.browserToolsNote': '여기서 시작한 세션에 Vibrato 브라우저 도구(스냅샷, 클릭, 입력, 실측, 스크린샷 · 화면 비교, 모바일 크기, 콘솔, 네트워크 · 목킹, 저장소 · 쿠키, 성능, 접근성, Playwright 내보내기)를 줍니다. 세션마다 색이 다른 커서로 앱 안 브라우저 창을 조작하므로 하는 일이 그대로 보이고, 로그인해 둔 사이트는 로그인 상태로 씁니다. 새 세션부터 적용됩니다.',
+  'alias.set': '단축어 설정…',
+  'alias.edit': '단축어: {alias}…',
+  'alias.placeholder': '단축어 (예: fr)',
+  'alias.hint': '터미널 모드용: 영문 소문자 2자 이상, 다른 즐겨찾기와 겹치지 않게. 비우면 지워집니다.',
+  'alias.problem.format': '"{alias}": 영문 소문자 2~16자로 정해 주세요.',
+  'alias.problem.reserved': '"{alias}" 는 터미널 모드 명령어입니다. 다른 단축어를 써 주세요.',
+  'alias.problem.taken': '"{alias}" 는 다른 즐겨찾기가 쓰고 있습니다.',
 };
 
 const dict: Record<Lang, Record<string, string>> = { en, ko };

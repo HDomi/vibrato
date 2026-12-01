@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { addPane, closePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, resizePane, sanitizeLayout, spiralRects, swapPanes, toggleZoom, MAX_PANES, type TermLayout } from '../web/src/lib/term/layout.ts';
+
+const r = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
+
+test('spiral: each pane splits the last, turning clockwise inward', () => {
+  assert.deepEqual(spiralRects(1), [r(0, 0, 1, 1)]);
+  assert.deepEqual(spiralRects(2), [r(0, 0, 0.5, 1), r(0.5, 0, 0.5, 1)]);
+  assert.deepEqual(spiralRects(3), [r(0, 0, 0.5, 1), r(0.5, 0, 0.5, 0.5), r(0.5, 0.5, 0.5, 0.5)]);
+  // 4th: the bottom-right quarter splits; 3 keeps its right half, 4 takes the left.
+  assert.deepEqual(spiralRects(4), [r(0, 0, 0.5, 1), r(0.5, 0, 0.5, 0.5), r(0.75, 0.5, 0.25, 0.5), r(0.5, 0.5, 0.25, 0.5)]);
+  // 5th: 4's area splits; 4 goes below, 5 on top.
+  assert.deepEqual(spiralRects(5)[3], r(0.5, 0.75, 0.25, 0.25));
+  assert.deepEqual(spiralRects(5)[4], r(0.5, 0.5, 0.25, 0.25));
+  // The rectangles always tile the whole area.
+  for (let n = 1; n <= MAX_PANES; n++) {
+    const area = spiralRects(n, [0.6, 0.3, 0.7]).reduce((s, x) => s + x.w * x.h, 0);
+    assert.ok(Math.abs(area - 1) < 1e-9, `n=${n}`);
+  }
+});
+
+function build(n: number): TermLayout {
+  let l = emptyLayout();
+  for (let i = 0; i < n; i++) l = addPane(l, { id: `p${i + 1}`, kind: 'prompt', target: {} })!;
+  return l;
+}
+
+test('add, close, focus and zoom', () => {
+  let l = build(3);
+  assert.equal(l.focus, 'p3');
+  l = closePane(l, 'p3');
+  assert.deepEqual(l.panes.map((p) => p.id), ['p1', 'p2']);
+  assert.equal(l.focus, 'p2');
+  l = toggleZoom(l);
+  assert.equal(l.zoom, 'p2');
+  l = toggleZoom(l);
+  assert.equal(l.zoom, null);
+  assert.equal(focusNth(l, 1).focus, 'p1');
+  assert.equal(focusNth(l, 7).focus, 'p2');
+  assert.equal(addPane(build(MAX_PANES), { kind: 'prompt', target: {} }), null);
+});
+
+test('neighbors follow the spiral geometry', () => {
+  const l = build(4);
+  assert.equal(neighbor(l, 'p1', 'right'), 'p2');
+  assert.equal(neighbor(l, 'p2', 'down'), 'p3'); // p3 and p4 tie: the earlier pane wins
+  assert.equal(neighbor(l, 'p4', 'right'), 'p3');
+  assert.equal(neighbor(l, 'p3', 'left'), 'p4');
+  assert.equal(neighbor(l, 'p4', 'left'), 'p1');
+  assert.equal(neighbor(l, 'p3', 'up'), 'p2');
+  assert.equal(neighbor(l, 'p1', 'left'), null);
+});
+
+test('swap and resize', () => {
+  let l = build(3);
+  l = swapPanes(l, 'p1', 'p3');
+  assert.deepEqual(l.panes.map((p) => p.id), ['p3', 'p2', 'p1']);
+  l = resizePane(l, 'p3', 0.1);
+  assert.equal(l.ratios[0], 0.6);
+  l = resizePane(l, 'p1', 0.5); // last pane: grows by shrinking the split before it, clamped
+  assert.equal(l.ratios[1], 0.2);
+});
+
+test('presets: saved layout round trip, and applied to one project', () => {
+  let l = build(3);
+  l = { ...l, panes: [{ id: 'a', kind: 'session', target: { project: '/x', sessionId: 's1' } }, { id: 'b', kind: 'tm', target: { project: '/x' } }, { id: 'c', kind: 'prompt', target: {} }], ratios: [0.6, 0.4] };
+  const p = presetFromLayout('mine', l);
+  assert.deepEqual(p.panes, [{ kind: 'session', project: '/x', sessionId: 's1' }, { kind: 'tm', project: '/x' }]);
+  assert.deepEqual(p.ratios, [0.6]);
+  const back = layoutFromPreset(p);
+  assert.deepEqual(back.panes.map((x) => [x.kind, x.target]), [['session', { project: '/x', sessionId: 's1' }], ['tm', { project: '/x' }]]);
+  const other = layoutFromPreset(p, '/y');
+  assert.deepEqual(other.panes.map((x) => [x.kind, x.target]), [['sessions', { project: '/y' }], ['tm', { project: '/y' }]]);
+});
+
+test('sanitize drops malformed entries', () => {
+  const l = sanitizeLayout({ panes: [{ id: 'a', kind: 'tm', target: { project: '/x' } }, { kind: 'tm' }, null], ratios: [5, 0.3], focus: 'zz', zoom: 'a' });
+  assert.deepEqual(l, { panes: [{ id: 'a', kind: 'tm', target: { project: '/x' } }], ratios: [], focus: 'a', zoom: 'a' });
+  assert.deepEqual(sanitizeLayout(null), emptyLayout());
+});

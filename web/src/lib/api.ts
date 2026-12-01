@@ -22,7 +22,7 @@ export interface GrepHit { path: string; rel: string; line: number; col: number;
 export interface TextFile { content: string; truncated: boolean; size: number; mtime: number; binary: boolean; lossy: boolean; bom: boolean }
 
 export interface Listing { path: string; parent: string | null; entries: Entry[] }
-export interface Favorite { path: string; name: string; group?: string }
+export interface Favorite { path: string; name: string; group?: string; alias?: string }
 export interface FavoriteGroup { id: string; name: string; collapsed?: boolean }
 export interface Favorites { favorites: Favorite[]; groups: FavoriteGroup[] }
 export interface HomeInfo { home: string; volumes: string[]; shortcuts: { name: string; path: string }[] }
@@ -167,7 +167,7 @@ export const api = {
   favorites: () => req<Favorites>('/api/favorites'),
   addFavorite: (path: string, name?: string) => post<Favorites>('/api/favorites', { path, name }),
   removeFavorite: (path: string) => req<Favorites>(`/api/favorites?path=${q(path)}`, { method: 'DELETE' }),
-  updateFavorite: (path: string, patch: { name?: string; group?: string | null }) =>
+  updateFavorite: (path: string, patch: { name?: string; group?: string | null; alias?: string | null }) =>
     req<Favorites>('/api/favorites', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, ...patch }) }),
   addFavoriteGroup: (name: string) => post<Favorites>('/api/favorites/groups', { name }),
   updateFavoriteGroup: (id: string, patch: { name?: string; collapsed?: boolean }) =>
