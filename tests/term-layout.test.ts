@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addPane, closePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, resizePane, sanitizeLayout, spiralRects, swapPanes, toggleZoom, MAX_PANES, type TermLayout } from '../web/src/lib/term/layout.ts';
+import { addPane, closePane, promotePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, resizePane, sanitizeLayout, spiralRects, swapPanes, toggleZoom, MAX_PANES, type TermLayout } from '../web/src/lib/term/layout.ts';
 
 const r = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 
@@ -78,4 +78,11 @@ test('sanitize drops malformed entries', () => {
   const l = sanitizeLayout({ panes: [{ id: 'a', kind: 'tm', target: { project: '/x' } }, { kind: 'tm' }, null], ratios: [5, 0.3], focus: 'zz', zoom: 'a' });
   assert.deepEqual(l, { panes: [{ id: 'a', kind: 'tm', target: { project: '/x' } }], ratios: [], focus: 'a', zoom: 'a' });
   assert.deepEqual(sanitizeLayout(null), emptyLayout());
+});
+
+test('promote makes a pane the first (largest) one, the rest keep their order', () => {
+  const l = promotePane(build(4), 'p3');
+  assert.deepEqual(l.panes.map((p) => p.id), ['p3', 'p1', 'p2', 'p4']);
+  assert.equal(l.focus, 'p3');
+  assert.deepEqual(promotePane(l, 'p3').panes.map((p) => p.id), ['p3', 'p1', 'p2', 'p4']);
 });

@@ -380,3 +380,18 @@ select {
 .term-input { background: transparent; color: var(--term-fg); caret-color: var(--term-accent); outline: none; font: inherit; }
 .term-input::placeholder { color: var(--term-dim); }
 .text-mode .glass-ctl[aria-pressed="true"] { background: #d7dae0 !important; color: #0b0d12 !important; }
+/* Terminal mode windows move, resize, appear and close with a short animation. Layout-only (no blur, no
+   repaint-heavy effects); these rules outrank the `.text-mode *` reset above by specificity. */
+@keyframes term-in { from { opacity: 0; transform: scale(.965); } to { opacity: 1; transform: none; } }
+@keyframes term-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.94); } }
+.text-mode .term-pane, .term-pane {
+  transition: left .22s cubic-bezier(.2, .8, .2, 1), top .22s cubic-bezier(.2, .8, .2, 1), width .22s cubic-bezier(.2, .8, .2, 1), height .22s cubic-bezier(.2, .8, .2, 1), opacity .16s ease, border-color .12s ease !important;
+}
+.text-mode .term-pane.term-in, .term-pane.term-in { animation: term-in .18s cubic-bezier(.2, .8, .2, 1) both !important; }
+.text-mode .term-pane.term-out, .term-pane.term-out { animation: term-out .18s cubic-bezier(.4, 0, .6, 1) both !important; }
+.term-pane.term-hidden { opacity: 0; pointer-events: none; }
+.term-pane[data-drop="true"] { border-color: var(--term-accent); box-shadow: inset 0 0 0 1px var(--term-accent); }
+@media (prefers-reduced-motion: reduce) {
+  .text-mode .term-pane, .term-pane { transition: none !important; }
+  .text-mode .term-pane.term-in, .term-pane.term-in, .text-mode .term-pane.term-out, .term-pane.term-out { animation-duration: 1ms !important; }
+}

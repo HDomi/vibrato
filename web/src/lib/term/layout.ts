@@ -150,6 +150,14 @@ export function resizePane(l: TermLayout, id: string, delta: number): TermLayout
   return { ...l, ratios };
 }
 
+/** Makes the pane the main one: first in the spiral, the largest area. The others keep their order. */
+export function promotePane(l: TermLayout, id: string): TermLayout {
+  const i = l.panes.findIndex((p) => p.id === id);
+  if (i <= 0) return i === 0 ? { ...l, focus: id } : l;
+  const panes = [l.panes[i], ...l.panes.filter((p) => p.id !== id)];
+  return { ...l, panes, focus: id };
+}
+
 /** Moves focus to the pane at 1-based position `n`. */
 export function focusNth(l: TermLayout, n: number): TermLayout {
   const p = l.panes[n - 1];

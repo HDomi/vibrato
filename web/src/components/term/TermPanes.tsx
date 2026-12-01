@@ -178,7 +178,7 @@ export function HelpBody({ cmd }: BodyProps) {
     ['fr tm · fm · git · run · bl', t('term.help.tools')], ['fr dev · fr <preset>', t('term.help.preset')], ['home:fr …', t('term.help.remote')],
     ['ls · ps · sched · presets', t('term.help.lists')], ['save <name> · load <name>', t('term.help.save')], ['all <msg>', t('term.help.all')],
     ['/words', t('term.help.search')], ['> 2', t('term.help.send')], ['theme green|amber|mono|default · font 14|+|-', t('term.help.look')],
-    [`${k('⌘N')} · ${k('⌘W')}`, t('term.help.newClose')], [`${k('⌘K')}`, t('term.help.cmd')], [`${k('⌘↩')}`, t('term.help.zoom')],
+    [`main · zoom · ${k('⇧⌘↩')}`, t('term.help.main')], [`${k('⌘N')} · ${k('⌘W')}`, t('term.help.newClose')], [`${k('⌘K')}`, t('term.help.cmd')], [`${k('⌘↩')}`, t('term.help.zoom')],
     [`${k('⌘⌥')}←↑→↓ · ${k('⌘⌥⇧')}←↑→↓`, t('term.help.move')], [`${k('⌘1')}…9 · ${k('⌘[')} ${k('⌘]')}`, t('term.help.focusResize')],
     [`${k('⌘⇧T')}`, t('term.help.toggle')],
   ];

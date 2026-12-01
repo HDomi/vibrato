@@ -2155,6 +2155,12 @@ const en: Record<string, string> = {
   'term.help.move': 'move between windows · swap them',
   'term.help.focusResize': 'go to window n · narrower / wider (⌥⌘= ⌥⌘- font)',
   'term.help.toggle': 'terminal mode on / off',
+  'term.pane.dragHint': 'Drag onto another window to swap places · double-click to zoom',
+  'term.pane.main': 'Make this the main window (⇧⌘↩)',
+  'term.pane.zoom': 'Zoom (⌘↩)',
+  'term.pane.unzoom': 'Back to the layout (⌘↩)',
+  'term.pane.close': 'Close window (⌘W)',
+  'term.help.main': 'this window becomes the main (largest) one · zoom alone',
 };
 
 const ko: Record<string, string> = {
@@ -4290,6 +4296,12 @@ const ko: Record<string, string> = {
   'term.help.move': '창 이동 · 창 맞바꾸기',
   'term.help.focusResize': 'n번 창으로 · 좁게 / 넓게 (⌥⌘= ⌥⌘- 글꼴)',
   'term.help.toggle': '터미널 모드 켜기 / 끄기',
+  'term.pane.dragHint': '다른 창 위로 끌어 놓으면 자리를 바꿉니다 · 더블클릭으로 확대',
+  'term.pane.main': '메인 창으로 (⇧⌘↩)',
+  'term.pane.zoom': '확대 (⌘↩)',
+  'term.pane.unzoom': '원래 배치로 (⌘↩)',
+  'term.pane.close': '창 닫기 (⌘W)',
+  'term.help.main': '이 창을 메인(가장 큰 창)으로 · 혼자 확대',
 };
 
 const dict: Record<Lang, Record<string, string>> = { en, ko };

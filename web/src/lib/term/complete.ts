@@ -12,7 +12,7 @@ export interface CompleteContext {
   remoteAliases?: readonly string[];
 }
 
-const TOP_WORDS = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font'];
+const TOP_WORDS = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font', 'main', 'zoom'];
 
 export interface Completion {
   /** The input with the last word completed as far as every candidate agrees. */

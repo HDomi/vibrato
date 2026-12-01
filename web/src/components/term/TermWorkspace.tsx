@@ -12,7 +12,7 @@ import { remoteBridge, startSession as startRemote, useRemoteState, watchSession
 import { parseCommand, type AgentPick, type Command } from '../../lib/term/command';
 import { pushHistory, type CompleteContext } from '../../lib/term/complete';
 import {
-  addPane, BUILTIN_PRESETS, closePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, replacePane, resizePane,
+  addPane, BUILTIN_PRESETS, closePane, promotePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, replacePane, resizePane,
   sanitizeLayout, spiralRects, swapPanes, toggleZoom, type Dir, type Pane, type Preset, type TermLayout,
 } from '../../lib/term/layout';
 import { sessionRows, type SessionRow } from '../../lib/term/rows';
@@ -61,6 +61,9 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
   const [state, setState] = useState<TermStateView | null>(null);
   const [notes, setNotes] = useState<Record<string, { text: string; tone: 'info' | 'error' }>>({});
   const [ticks, setTicks] = useState<Record<string, number>>({});
+  /** Window being dragged by its title line (dropped on another one: they swap places). */
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
   const [attention, setAttention] = useState<Record<string, 'done'>>({});
   /** Files picked in a file pane ("Attach"), waiting for "> n". */
   const picked = useRef<Record<string, Entry[]>>({});
@@ -89,11 +92,18 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
     return () => window.clearTimeout(timer);
   }, [state?.layout]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Closed windows stay a moment where they were, shrinking away (.term-out). */
+  const [leaving, setLeaving] = useState<{ pane: Pane; rect: { x: number; y: number; w: number; h: number }; n: number }[]>([]);
   const setLayout = useCallback((fn: (l: TermLayout) => TermLayout) => {
     setState((s) => {
       if (!s) return s;
       let next = fn(s.layout);
       if (!next.panes.length) next = addPane(emptyLayout(), { kind: 'prompt', target: {} })!;
+      const gone = s.layout.panes.flatMap((p, i) => (next.panes.some((x) => x.id === p.id) ? [] : [{ pane: p, rect: s.layout.zoom === p.id ? { x: 0, y: 0, w: 1, h: 1 } : spiralRects(s.layout.panes.length, s.layout.ratios)[i], n: i + 1 }]));
+      if (gone.length) {
+        queueMicrotask(() => setLeaving((l) => [...l.filter((x) => !gone.some((g) => g.pane.id === x.pane.id)), ...gone]));
+        window.setTimeout(() => setLeaving((l) => l.filter((x) => !gone.some((g) => g.pane.id === x.pane.id))), 200);
+      }
       // Panes that went away, or stopped being a shell, close their shell.
       for (const p of s.layout.panes) {
         const now = next.panes.find((x) => x.id === p.id);
@@ -273,6 +283,8 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
       case 'none': return;
       case 'error': note(paneId, t(`term.err.${c.code}`, { word: c.detail ?? '' }), 'error'); return;
       case 'help': case 'ls': case 'ps': case 'presets': replace(paneId, { kind: c.kind, target: {} }); return;
+      case 'main': setLayout((l) => promotePane(l, paneId)); return;
+      case 'zoom': setLayout((l) => toggleZoom(l, paneId)); return;
       case 'sched': if (!hasView('schedule')) throw new Error(t('term.sched.unavailable')); replace(paneId, { kind: 'sched', target: {} }); return;
       case 'search': replace(paneId, { kind: 'search', target: {}, arg: c.query }); return;
       case 'save': {
@@ -381,7 +393,7 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
       bump(id);
       return true;
     }
-    if (k === 'enter' && id) { setLayout((x) => toggleZoom(x, id)); return true; }
+    if (k === 'enter' && id) { setLayout((x) => (e.shiftKey ? promotePane(x, id) : toggleZoom(x, id))); return true; }
     if (arrow[k] && e.altKey && id) {
       const other = neighbor(l, id, arrow[k]);
       if (other) { if (e.shiftKey) setLayout((x) => swapPanes(x, id, other)); else focus(other, true); }
@@ -449,7 +461,8 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
     <div className="term-root flex-1 min-w-0 flex flex-col px-3 pb-2" data-theme={state.theme} style={{ ['--term-font' as string]: `${state.fontSize}px` }}>
       <div className="flex-1 min-h-0 relative">
         {layout.panes.map((p, i) => {
-          const r = zoom ? (zoom === p.id ? { x: 0, y: 0, w: 1, h: 1 } : null) : rects[i];
+          const r = zoom ? (zoom === p.id ? { x: 0, y: 0, w: 1, h: 1 } : rects[i]) : rects[i];
+          const hidden = !!zoom && zoom !== p.id;
           const s = p.kind === 'session' && !p.target.host && p.target.sessionId ? S.sessions[p.target.sessionId] : undefined;
           const waiting = s ? pendingRequests(s) > 0 : false;
           const Body = BODIES[p.kind] ?? PromptBody;
@@ -459,24 +472,48 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
               onSubmit={(text) => { c.onSubmit(text); if (c.mode === 'cmd') run(p.id, text); }} />
           );
           return (
-            <section key={p.id} className={`term-pane absolute flex flex-col overflow-hidden ${r ? '' : 'invisible'}`} data-focused={p.id === focusId}
-              data-attention={waiting ? 'waiting' : attention[p.id] ?? undefined}
-              style={r ? { left: `calc(${r.x * 100}% + 2px)`, top: `calc(${r.y * 100}% + 2px)`, width: `calc(${r.w * 100}% - 4px)`, height: `calc(${r.h * 100}% - 4px)` } : { inset: 0 }}
-              onMouseDown={() => { if (p.id !== focusId) focus(p.id); }}>
-              <header className="shrink-0 flex items-center gap-2 px-2 border-b border-[var(--term-border)] whitespace-nowrap">
+            <section key={p.id} className={`term-pane term-in absolute flex flex-col overflow-hidden ${hidden ? 'term-hidden' : ''} ${zoom === p.id ? 'z-10' : ''}`} data-focused={p.id === focusId}
+              data-attention={waiting ? 'waiting' : attention[p.id] ?? undefined} data-drop={dropOn === p.id || undefined} aria-hidden={hidden || undefined}
+              style={rectStyle(r)}
+              onMouseDown={() => { if (p.id !== focusId) focus(p.id); }}
+              onDragOver={(e) => { if (dragging && dragging !== p.id) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dropOn !== p.id) setDropOn(p.id); } }}
+              onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropOn((d) => (d === p.id ? null : d)); }}
+              onDrop={(e) => { e.preventDefault(); if (dragging && dragging !== p.id) setLayout((l) => swapPanes(l, dragging, p.id)); setDragging(null); setDropOn(null); }}>
+              <header className="shrink-0 flex items-center gap-2 px-2 border-b border-[var(--term-border)] whitespace-nowrap cursor-grab select-none" draggable
+                title={t('term.pane.dragHint')}
+                onDragStart={(e) => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'move'; setDragging(p.id); }}
+                onDragEnd={() => { setDragging(null); setDropOn(null); }}
+                onDoubleClick={() => setLayout((l) => toggleZoom(l, p.id))}>
                 <span className={p.id === focusId ? 'term-accent' : 'term-dim'}>[{i + 1}]</span>
                 <span className="min-w-0 flex-1 truncate">{paneLabel(p, env)}</span>
                 {s && <span className={statusMark(s).cls}>{statusMark(s).mark} {progress(s)}</span>}
-                {zoom === p.id && <span className="term-dim">{t('term.zoomed')}</span>}
+                <span className="flex items-center gap-1 term-dim">
+                  <button type="button" className="px-1 hover:text-[var(--term-accent)] disabled:opacity-30" title={t('term.pane.main')} disabled={i === 0}
+                    onClick={(e) => { e.stopPropagation(); setLayout((l) => promotePane(l, p.id)); }}>◧</button>
+                  <button type="button" className="px-1 hover:text-[var(--term-accent)]" title={t(zoom === p.id ? 'term.pane.unzoom' : 'term.pane.zoom')}
+                    onClick={(e) => { e.stopPropagation(); setLayout((l) => toggleZoom(l, p.id)); }}>{zoom === p.id ? '⤡' : '⤢'}</button>
+                  <button type="button" className="px-1 hover:text-[var(--term-err)]" title={t('term.pane.close')}
+                    onClick={(e) => { e.stopPropagation(); setLayout((l) => closePane(l, p.id)); }}>×</button>
+                </span>
               </header>
               <Body pane={p} env={env} focused={active && p.id === focusId} cmd={cmd} />
             </section>
           );
         })}
+        {leaving.map((x) => (
+          <section key={`gone-${x.pane.id}`} className="term-pane term-out absolute flex flex-col overflow-hidden pointer-events-none" style={rectStyle(x.rect)} aria-hidden>
+            <header className="shrink-0 px-2 border-b border-[var(--term-border)] term-dim whitespace-nowrap">[{x.n}] {paneLabel(x.pane, env)}</header>
+          </section>
+        ))}
       </div>
       <StatusLine layout={layout} env={env} usage={usage} remote={remote.status === 'connected' ? remote.hostName : null} />
     </div>
   );
+}
+
+/** A pane rectangle (fractions of the area) as CSS, with a 2px gutter all round. */
+function rectStyle(r: { x: number; y: number; w: number; h: number }): React.CSSProperties {
+  return { left: `calc(${r.x * 100}% + 2px)`, top: `calc(${r.y * 100}% + 2px)`, width: `calc(${r.w * 100}% - 4px)`, height: `calc(${r.h * 100}% - 4px)` };
 }
 
 function StatusLine({ layout, env, usage, remote }: { layout: TermLayout; env: TermEnv; usage: ReturnType<typeof useUsage>['usage']; remote: string | null }) {

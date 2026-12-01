@@ -29,6 +29,8 @@ test('top-level commands and their usage errors', () => {
   assert.deepEqual(parseCommand(''), { kind: 'none' });
   assert.deepEqual(parseCommand('help'), { kind: 'help' });
   assert.deepEqual(parseCommand('ps'), { kind: 'ps' });
+  assert.deepEqual(parseCommand('main'), { kind: 'main' });
+  assert.deepEqual(parseCommand('zoom'), { kind: 'zoom' });
   assert.deepEqual(parseCommand('save Dev'), { kind: 'save', name: 'dev' });
   assert.deepEqual(parseCommand('save'), { kind: 'error', code: 'usage.save' });
   assert.deepEqual(parseCommand('all 테스트 돌려줘'), { kind: 'all', text: '테스트 돌려줘' });
@@ -57,6 +59,7 @@ test('tab completion', () => {
   const ctx = { aliases: ['fr', 'fa', 'bo'], presets: ['dev', 'mine'], themes: ['green', 'amber'], hosts: ['home'], remoteAliases: ['fr'] };
   assert.deepEqual(complete('b', ctx), { value: 'bo ', candidates: [] });
   assert.deepEqual(complete('f', ctx), { value: 'f', candidates: ['fa', 'font', 'fr'] });
+  assert.deepEqual(complete('m', ctx), { value: 'main ', candidates: [] });
   assert.deepEqual(complete('fr g', ctx), { value: 'fr git ', candidates: [] });
   assert.deepEqual(complete('fr new ', ctx), { value: 'fr new ', candidates: ['-w', 'cl', 'cx'] });
   assert.deepEqual(complete('load m', ctx), { value: 'load mine ', candidates: [] });

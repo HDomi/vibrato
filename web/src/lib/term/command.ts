@@ -9,6 +9,7 @@
  *   fr <preset>       the preset's panes for this project
  *   home:fr ...       the same on the connected remote host (sessions only)
  *   help | ls | ps | sched | save <name> | load <name> | presets | all <message> | theme <name> | font <size|+|->
+ *   main (this window becomes the big one) | zoom (this window alone / back)
  *   /words            search past conversations
  *   > 2               send this pane's selection (file, diff, terminal output) to pane 2's session
  */
@@ -33,6 +34,8 @@ export type Command =
   | { kind: 'ps' }
   | { kind: 'sched' }
   | { kind: 'presets' }
+  | { kind: 'main' }
+  | { kind: 'zoom' }
   | { kind: 'save'; name: string }
   | { kind: 'load'; name: string }
   | { kind: 'all'; text: string }
@@ -46,7 +49,7 @@ export type Command =
 export type CommandError = 'usage.save' | 'usage.load' | 'usage.all' | 'usage.theme' | 'usage.font' | 'usage.search' | 'usage.send' | 'badAlias';
 
 /** First words the command line keeps for itself; a favorite's alias cannot be one of these. */
-export const RESERVED: readonly string[] = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font', 'new', 'last'];
+export const RESERVED: readonly string[] = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font', 'main', 'zoom', 'new', 'last'];
 
 /** A preset name: same shape as an alias, and not a word the second position already means. */
 const PRESET_RE = /^[a-z][a-z0-9-]{0,23}$/;
@@ -84,6 +87,8 @@ export function parseCommand(raw: string): Command {
     case 'ps': return { kind: 'ps' };
     case 'sched': return { kind: 'sched' };
     case 'presets': return { kind: 'presets' };
+    case 'main': return { kind: 'main' };
+    case 'zoom': return { kind: 'zoom' };
     case 'save': case 'load': {
       const name = rest.trim().toLowerCase();
       if (!PRESET_RE.test(name)) return { kind: 'error', code: word === 'save' ? 'usage.save' : 'usage.load' };
