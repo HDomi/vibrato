@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addPane, closePane, promotePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, resizePane, sanitizeLayout, spiralRects, swapPanes, toggleZoom, MAX_PANES, type TermLayout } from '../web/src/lib/term/layout.ts';
+import { addPane, closePane, promotePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, replacePane, resizePane, sanitizeLayout, spiralRects, swapPanes, toggleZoom, MAX_PANES, type TermLayout } from '../web/src/lib/term/layout.ts';
 
 const r = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 
@@ -85,4 +85,13 @@ test('promote makes a pane the first (largest) one, the rest keep their order', 
   assert.deepEqual(l.panes.map((p) => p.id), ['p3', 'p1', 'p2', 'p4']);
   assert.equal(l.focus, 'p3');
   assert.deepEqual(promotePane(l, 'p3').panes.map((p) => p.id), ['p3', 'p1', 'p2', 'p4']);
+});
+
+test('replace: a pane turning into another kind drops its arg (a shell id), the same kind keeps it', () => {
+  const l = addPane(emptyLayout(), { kind: 'session', target: { project: '/p', sessionId: 's1' }, arg: '7' })!;
+  const id = l.panes[0].id;
+  assert.equal(replacePane(l, id, { target: { project: '/p', sessionId: 's2' } }).panes[0].arg, '7');
+  assert.equal(replacePane(l, id, { kind: 'session', target: { project: '/p', sessionId: 's2' } }).panes[0].arg, '7');
+  assert.equal('arg' in replacePane(l, id, { kind: 'sessions', target: { project: '/p' } }).panes[0], false);
+  assert.equal(replacePane(l, id, { kind: 'fm', target: { project: '/p' }, arg: '/p/src' }).panes[0].arg, '/p/src');
 });

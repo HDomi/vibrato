@@ -18,9 +18,10 @@ import {
 import { sessionRows, type SessionRow } from '../../lib/term/rows';
 import { baseName } from '../../lib/paths';
 import { hasView } from '../../platform';
+import { keyLabel } from '../../platform/strings';
 import { toast } from '../Toast';
 import {
-  BacklogBody, CmdLine, disposePane, FilesBody, GitBody, HelpBody, LsBody, paneLabel, PresetsBody, progress, PromptBody, PsBody, RunBody,
+  BacklogBody, CmdLine, disposePane, ownsShell, FilesBody, GitBody, HelpBody, LsBody, paneLabel, PresetsBody, progress, PromptBody, PsBody, RunBody,
   SchedBody, SearchBody, SessionBody, SessionsBody, ShellBody, statusMark, type BodyProps, type Sessions, type TermEnv,
 } from './TermPanes';
 
@@ -104,10 +105,10 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
         queueMicrotask(() => setLeaving((l) => [...l.filter((x) => !gone.some((g) => g.pane.id === x.pane.id)), ...gone]));
         window.setTimeout(() => setLeaving((l) => l.filter((x) => !gone.some((g) => g.pane.id === x.pane.id))), 200);
       }
-      // Panes that went away, or stopped being a shell, close their shell.
+      // Panes that went away, or turned into another kind, close the shell they owned.
       for (const p of s.layout.panes) {
         const now = next.panes.find((x) => x.id === p.id);
-        if (!now || (p.kind === 'tm' && now.kind !== 'tm')) disposePane(p);
+        if (!now || (now.kind !== p.kind && ownsShell(p))) disposePane(p);
       }
       return next === s.layout ? s : { ...s, layout: next };
     });
@@ -393,6 +394,11 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
       bump(id);
       return true;
     }
+    // ⌘J: the focused session's own shell (open, move into it, fold it away).
+    if (k === 'j' && !e.shiftKey && !e.altKey && id && l.panes.find((p) => p.id === id)?.kind === 'session') {
+      window.dispatchEvent(new CustomEvent('term:shell', { detail: id }));
+      return true;
+    }
     if (k === 'enter' && id) { setLayout((x) => (e.shiftKey ? promotePane(x, id) : toggleZoom(x, id))); return true; }
     if (arrow[k] && e.altKey && id) {
       const other = neighbor(l, id, arrow[k]);
@@ -507,6 +513,10 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
                 <span className="min-w-0 flex-1 truncate">{paneLabel(p, env)}</span>
                 {s && <span className={statusMark(s).cls}>{statusMark(s).mark} {progress(s)}</span>}
                 <span className="flex items-center gap-1 term-dim">
+                  {p.kind === 'session' && !p.target.host && (
+                    <button type="button" className="px-1 hover:text-[var(--term-accent)]" title={t('term.pane.shell', { key: keyLabel('⌘J') })}
+                      onClick={(e) => { e.stopPropagation(); focus(p.id); window.dispatchEvent(new CustomEvent('term:shell', { detail: p.id })); }}>&gt;_</button>
+                  )}
                   <button type="button" className="px-1 hover:text-[var(--term-accent)] disabled:opacity-30" title={t('term.pane.main')} disabled={i === 0}
                     onClick={(e) => { e.stopPropagation(); setLayout((l) => promotePane(l, p.id)); }}>◧</button>
                   <button type="button" className="px-1 hover:text-[var(--term-accent)]" title={t(zoom === p.id ? 'term.pane.unzoom' : 'term.pane.zoom')}

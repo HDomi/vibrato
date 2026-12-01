@@ -80,6 +80,7 @@ export function closeTerminal(id: number) {
   const timer = retryTimers.get(id); if (timer) { window.clearTimeout(timer); retryTimers.delete(id); }
   retries.delete(id);
   lastOutputAt.delete(id);
+  pendingInput.delete(id);
   // Tell the server this is deliberate so it kills the shell now instead of keeping it for a reattach.
   try { if (tab.ws?.readyState === WebSocket.OPEN) tab.ws.send(JSON.stringify({ type: 'close' })); tab.ws?.close(); } catch { /* already closed */ }
   tab.term?.dispose();
@@ -107,6 +108,16 @@ export function ensureStarted(id: number) {
   connect(id);
 }
 
+/** Input waiting for a shell whose socket is not open yet (a command typed before it connected). */
+const pendingInput = new Map<number, string>();
+
+/** Type into a shell as if from its keyboard; held until the socket opens. */
+export function writeTerminal(id: number, data: string) {
+  const ws = state.tabs.find((t) => t.id === id)?.ws;
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'input', data }));
+  else pendingInput.set(id, (pendingInput.get(id) ?? '') + data);
+}
+
 /** Open (or reopen) the socket for a tab. The server reattaches the same shell when the tab's key is still known. */
 function connect(id: number) {
   const tab = state.tabs.find((t) => t.id === id);
@@ -117,7 +128,14 @@ function connect(id: number) {
   // The initial command belongs to the first shell only; a reattach must not run it again.
   if (tab.cmd && tab.status === 'connecting') q.set('cmd', tab.cmd);
   const ws = new WebSocket(`${proto}://${location.host}/pty?${q}`);
-  ws.onopen = () => { retries.delete(id); const wasReconnect = state.tabs.find((t) => t.id === id)?.status === 'reconnecting'; patch(id, { status: 'open' }); if (!wasReconnect) term.focus(); };
+  ws.onopen = () => {
+    retries.delete(id);
+    const wasReconnect = state.tabs.find((t) => t.id === id)?.status === 'reconnecting';
+    patch(id, { status: 'open' });
+    if (!wasReconnect) term.focus();
+    const queued = pendingInput.get(id);
+    if (queued) { pendingInput.delete(id); ws.send(JSON.stringify({ type: 'input', data: queued })); }
+  };
   ws.onmessage = (e) => { term.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data)); lastOutputAt.set(id, Date.now()); };
   ws.onclose = (e) => {
     const current = state.tabs.find((t) => t.id === id);

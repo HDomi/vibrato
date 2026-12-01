@@ -25,6 +25,8 @@ export function termHelpGroups(): { title: string; rows: [string, string][] }[] 
       title: t('term.help.group.line'),
       rows: [
         [k('⌘K'), t('term.help.cmd')],
+        [k('⌘J'), t('term.help.shell')],
+        ['!command', t('term.help.bang')],
         ['Tab', t('term.help.tab')],
         ['↑ ↓', t('term.help.history')],
         ['Esc', t('term.help.esc')],

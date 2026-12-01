@@ -88,8 +88,17 @@ export function closePane(l: TermLayout, id: string): TermLayout {
   return { panes, ratios, focus, zoom: l.zoom === id ? null : l.zoom };
 }
 
+/** A pane that turns into another kind drops its old `arg` (a shell id is not a folder) unless a new one is given. */
 export function replacePane(l: TermLayout, id: string, next: Partial<Omit<Pane, 'id'>>): TermLayout {
-  return { ...l, panes: l.panes.map((p) => (p.id === id ? { ...p, ...next, target: next.target ?? p.target } : p)) };
+  return {
+    ...l,
+    panes: l.panes.map((p) => {
+      if (p.id !== id) return p;
+      const merged: Pane = { ...p, ...next, target: next.target ?? p.target };
+      if (next.kind && next.kind !== p.kind && !('arg' in next)) delete merged.arg;
+      return merged;
+    }),
+  };
 }
 
 export function toggleZoom(l: TermLayout, id: string | null = l.focus): TermLayout {

@@ -5,7 +5,7 @@ import { displayTitle, isWorking, pendingRequests, type ChatItem, type ChatSessi
 import { buildPlan, type PlanTurn } from '../../lib/planView';
 import { t, useLang } from '../../lib/i18n';
 import { sessionActivity } from '../../lib/activity';
-import { closeTerminal, ensureStarted, fitTerminal, openTerminal, setTerminalFontSize, useTerminals } from '../../lib/terminals';
+import { closeTerminal, ensureStarted, fitTerminal, openTerminal, setTerminalFontSize, useTerminals, writeTerminal, type TerminalTab } from '../../lib/terminals';
 import { remoteBridge, useRemoteChat, watchSession } from '../../lib/remote';
 import { complete, type CompleteContext } from '../../lib/term/complete';
 import type { Attachment, PermissionModeId } from '../../lib/agent';
@@ -276,6 +276,15 @@ export function SessionBody({ pane, env, cmd, focusTick }: BodyProps) {
   const [slash, setSlash] = useState<SlashRoute | null>(null);
   useEffect(() => setSlash(null), [id]);
   const planBox = useRef<HTMLDivElement>(null);
+  // The pane's own shell under the plan (⌘J, the header's >_, or "!command" on the line), in the session's folder.
+  const { tabs } = useTerminals();
+  const shellId = pane.arg && Number.isFinite(Number(pane.arg)) ? Number(pane.arg) : null;
+  const shellTab = shellId === null ? undefined : tabs.find((x) => x.id === shellId);
+  const [shellOpen, setShellOpen] = useState(false);
+  const [shellFocus, setShellFocus] = useState(0);
+  const [lineFocus, setLineFocus] = useState(0);
+  const [split, setSplit] = useState(0.4);
+  const drawer = useRef<HTMLDivElement>(null);
   const b = host ? remoteBridge() : null;
   // A remote pane restored from the saved layout: start following its session again (the host replays it).
   useEffect(() => { if (host && id && !remote) void watchSession({ id, agent: 'claude', cwd: pane.target.project ?? '' }).catch(() => {}); }, [host, id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -341,6 +350,33 @@ export function SessionBody({ pane, env, cmd, focusTick }: BodyProps) {
     else if (route.kind === 'model' && route.model) { act.model(route.model); toast(t('slash.modelSet', { model: route.model })); }
     else setSlash(route);
   };
+  const openShell = (command?: string) => {
+    if (host) { toast(t('term.shell.remote'), 'error'); return; }
+    let tab = shellTab;
+    if (!tab || tab.status === 'closed') {
+      if (tab) closeTerminal(tab.id);
+      tab = openTerminal(s.cwd, undefined, undefined, { pane: true, fontSize: env.fontSize });
+      env.replace(pane.id, { arg: String(tab.id) });
+    }
+    setShellOpen(true);
+    setShellFocus((n) => n + 1);
+    if (command) writeTerminal(tab.id, command + '\r');
+  };
+  /** ⌘J: open the shell, move into it, or (from inside it) fold it away and go back to the line. */
+  const toggleShell = () => {
+    if (!shellOpen || !shellTab) { openShell(); return; }
+    if (drawer.current?.contains(document.activeElement)) { setShellOpen(false); setLineFocus((n) => n + 1); return; }
+    setShellFocus((n) => n + 1);
+  };
+  const dragSplit = (e: React.MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    const box = drawer.current?.parentElement?.getBoundingClientRect();
+    if (!box) return;
+    const move = (ev: MouseEvent) => setSplit(Math.min(0.85, Math.max(0.15, (box.bottom - ev.clientY) / box.height)));
+    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
   // The same composer as the chat view (pictures with previews, files, @ mentions, / commands, drawing, forms,
   // permission mode, drafts), drawn as a plain line; ⌘K swaps it for the pane's command line.
   const footer = mode === 'cmd'
@@ -348,8 +384,9 @@ export function SessionBody({ pane, env, cmd, focusTick }: BodyProps) {
     : (
       <Composer key={s.id} variant="term" draftKey={s.id} cwd={s.cwd} agent={s.agent} disabled={s.status === 'closed'} running={running}
         mode={s.permissionMode} commands={s.agent === 'claude' ? withAppCommands(s.commands) : s.commands}
-        focusTick={focusTick} placeholder={hint} onKeyFirst={onKey} noAttach={host ? t('term.session.attachRemote') : undefined}
+        focusTick={focusTick + lineFocus} placeholder={hint} onKeyFirst={onKey} noAttach={host ? t('term.session.attachRemote') : undefined}
         onSend={(text, atts) => {
+          if (!atts.length && /^!\s*\S/.test(text)) { openShell(text.replace(/^!\s*/, '')); return; }
           const route = s.agent === 'claude' && !host && !atts.length ? routeSlash(text) : null;
           if (route) { runSlash(route); return; }
           act.send(text, atts);
@@ -366,7 +403,15 @@ export function SessionBody({ pane, env, cmd, focusTick }: BodyProps) {
             onJump={() => {}} onApprove={act.approve} onAnswer={act.answer} footer={footer} />
         </SubagentProvider>
       </div>
-      <CmdModeSwitch paneId={pane.id} onCmd={() => setMode('cmd')} />
+      {shellOpen && shellTab && (
+        <div ref={drawer} className="shrink-0 relative border-t border-[var(--term-border)]" style={{ height: `${split * 100}%` }} data-term-shell="">
+          <div className="absolute -top-1 inset-x-0 h-2 z-10 cursor-row-resize" onMouseDown={dragSplit} title={t('term.shell.resize')} />
+          <ShellView tab={shellTab} fontSize={env.fontSize} focus={shellFocus} className="absolute inset-0" />
+          {shellTab.status !== 'open' && <div className="absolute top-1 right-3 term-dim pointer-events-none">{shellTab.status === 'closed' ? t('terminal.exited') : t('terminal.connecting')}</div>}
+        </div>
+      )}
+      <PaneEvent paneId={pane.id} name="term:cmd" on={() => setMode('cmd')} />
+      <PaneEvent paneId={pane.id} name="term:shell" on={toggleShell} />
       {slash?.kind === 'mcp' && <McpManagerDialog sessionId={s.id} onClose={() => setSlash(null)} onOpenTerminal={() => { setSlash(null); runSlash({ kind: 'terminal', command: '/mcp' }); }} />}
       {slash?.kind === 'model' && <ModelChoiceDialog value={s.model ?? null} onPick={act.model} onClose={() => setSlash(null)} />}
       {slash?.kind === 'effort' && (
@@ -377,14 +422,37 @@ export function SessionBody({ pane, env, cmd, focusTick }: BodyProps) {
   );
 }
 
-/** ⌘K in a session pane turns its message line into a command line (the workspace sends `term:cmd`). */
-function CmdModeSwitch({ paneId, onCmd }: { paneId: string; onCmd: () => void }) {
+/**
+ * A window event aimed at one pane (detail = pane id) from the workspace's keys: `term:cmd` (⌘K turns a session's
+ * message line into a command line), `term:shell` (⌘J opens / enters / folds its shell).
+ */
+function PaneEvent({ paneId, name, on }: { paneId: string; name: string; on: () => void }) {
+  const ref = useRef(on);
+  ref.current = on;
   useEffect(() => {
-    const h = (e: Event) => { if ((e as CustomEvent<string>).detail === paneId) onCmd(); };
-    window.addEventListener('term:cmd', h);
-    return () => window.removeEventListener('term:cmd', h);
-  }, [paneId, onCmd]);
+    const h = (e: Event) => { if ((e as CustomEvent<string>).detail === paneId) ref.current(); };
+    window.addEventListener(name, h);
+    return () => window.removeEventListener(name, h);
+  }, [paneId, name]);
   return null;
+}
+
+/** Puts a shell's xterm (kept alive in lib/terminals) into this box and keeps it fitted; `focus` truthy / bumped moves the keyboard in. */
+function ShellView({ tab, fontSize, focus, className }: { tab: TerminalTab | undefined; fontSize: number; focus: boolean | number; className: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !tab) return;
+    el.appendChild(tab.host);
+    ensureStarted(tab.id);
+    fitTerminal(tab.id);
+    const ro = new ResizeObserver(() => fitTerminal(tab.id));
+    ro.observe(el);
+    return () => { ro.disconnect(); if (tab.host.parentNode === el) el.removeChild(tab.host); };
+  }, [tab?.id, tab?.host]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tab) setTerminalFontSize(tab.id, fontSize); }, [tab?.id, fontSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (focus && tab) tab.host.querySelector('textarea')?.focus(); }, [focus, tab?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={box} className={className} />;
 }
 
 /** A shell in the project folder, owned by this pane (closed with it). */
@@ -392,7 +460,6 @@ export function ShellBody({ pane, env, focused, cmd }: BodyProps) {
   const [cmdOpen, setCmdOpen] = useState(false);
   const { tabs } = useTerminals();
   const idRef = useRef<number | null>(null);
-  const host = useRef<HTMLDivElement>(null);
   // One shell per pane; its id is kept on the pane (arg) so a re-render or relaunch of the view finds it again.
   useEffect(() => {
     const known = pane.arg ? Number(pane.arg) : NaN;
@@ -403,34 +470,25 @@ export function ShellBody({ pane, env, focused, cmd }: BodyProps) {
   }, [pane.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const tab = tabs.find((x) => x.id === (idRef.current ?? Number(pane.arg)));
   useEffect(() => {
-    const el = host.current;
-    if (!el || !tab) return;
-    el.appendChild(tab.host);
-    ensureStarted(tab.id);
-    fitTerminal(tab.id);
-    const ro = new ResizeObserver(() => fitTerminal(tab.id));
-    ro.observe(el);
-    return () => { ro.disconnect(); if (tab.host.parentNode === el) el.removeChild(tab.host); };
-  }, [tab?.id, tab?.host]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (tab) setTerminalFontSize(tab.id, env.fontSize); }, [tab?.id, env.fontSize]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (focused && !cmdOpen && tab) tab.host.querySelector('textarea')?.focus(); }, [focused, cmdOpen, tab?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
     const h = (e: Event) => { if ((e as CustomEvent<string>).detail === pane.id) setCmdOpen(true); };
     window.addEventListener('term:cmd', h);
     return () => window.removeEventListener('term:cmd', h);
   }, [pane.id]);
   return (
     <>
-      <div ref={host} className="flex-1 min-h-0 relative" />
-      {tab && tab.status !== 'open' && <div className="absolute top-7 right-3 term-dim">{tab.status === 'closed' ? t('terminal.exited') : t('terminal.connecting')}</div>}
+      <ShellView tab={tab} fontSize={env.fontSize} focus={focused && !cmdOpen} className="flex-1 min-h-0 relative" />
+      {tab && tab.status !== 'open' && <div className="absolute top-9 right-3 term-dim">{tab.status === 'closed' ? t('terminal.exited') : t('terminal.connecting')}</div>}
       {cmdOpen && cmd({ mode: 'cmd', onSubmit: () => setCmdOpen(false), onEscape: () => setCmdOpen(false) })}
     </>
   );
 }
 
+/** Panes that own a shell kept in `arg`: a shell window, and a session's shell under its plan. */
+export function ownsShell(p: Pane): boolean { return (p.kind === 'tm' || p.kind === 'session') && !!p.arg && Number.isFinite(Number(p.arg)); }
+
 /** Stops the pane's shell when the pane goes away for good (closed or turned into something else). */
 export function disposePane(p: Pane) {
-  if (p.kind === 'tm' && p.arg && Number.isFinite(Number(p.arg))) closeTerminal(Number(p.arg));
+  if (ownsShell(p)) closeTerminal(Number(p.arg));
 }
 
 /** The project's files; Enter on a file previews it in place, Esc goes back. */
