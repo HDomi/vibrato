@@ -10,7 +10,6 @@ import { remoteBridge, useRemoteChat, watchSession } from '../../lib/remote';
 import { complete, type CompleteContext } from '../../lib/term/complete';
 import { BUILTIN_PRESETS, type Pane, type Preset } from '../../lib/term/layout';
 import { ago, fit, sessionRows, type SessionRow } from '../../lib/term/rows';
-import { keyLabel } from '../../platform/strings';
 import { hasView } from '../../platform';
 import type { useSessions } from '../../lib/useSessions';
 import type { useBacklogs } from '../../lib/backlog';
@@ -22,6 +21,7 @@ import Preview from '../Preview';
 import GitPanel from '../GitPanel';
 import RunPanel from '../RunPanel';
 import BacklogPanel from '../BacklogPanel';
+import { termHelpGroups } from './TermHelp';
 
 export type Sessions = ReturnType<typeof useSessions>;
 
@@ -177,21 +177,16 @@ export interface BodyProps { pane: Pane; env: TermEnv; focused: boolean; cmd: (p
 
 export function HelpBody({ cmd }: BodyProps) {
   useLang();
-  const k = (s: string) => keyLabel(s);
-  const lines: [string, string][] = [
-    ['fr', t('term.help.list')], ['fr 2 · fr last', t('term.help.open')], ['fr new [cx|cl] [-w] [msg]', t('term.help.new')],
-    ['fr tm · fm · git · run · bl', t('term.help.tools')], ['fr dev · fr <preset>', t('term.help.preset')], ['home:fr …', t('term.help.remote')],
-    ['ls · ps · sched · presets', t('term.help.lists')], ['save <name> · load <name>', t('term.help.save')], ['all <msg>', t('term.help.all')],
-    ['/words', t('term.help.search')], ['> 2', t('term.help.send')], ['theme green|amber|mono|default · font 14|+|-', t('term.help.look')],
-    [`main · zoom · ${k('⇧⌘↩')}`, t('term.help.main')], [`${k('⌘N')} · ${k('⌘W')}`, t('term.help.newClose')], [`${k('⌘K')}`, t('term.help.cmd')], [`${k('⌘↩')}`, t('term.help.zoom')],
-    [`${k('⌘⌥')}←↑→↓ · ${k('⌘⌥⇧')}←↑→↓`, t('term.help.move')], [`${k('⌘1')}…9 · ${k('⌘[')} ${k('⌘]')}`, t('term.help.focusResize')],
-    [`${k('⌘⇧T')}`, t('term.help.toggle')], ['↑↓ Home End PgUp PgDn', t('term.help.keys')],
-  ];
   return (
     <>
       <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2">
         <div className="term-accent mb-1">{t('term.help.title')}</div>
-        {lines.map(([a, b]) => <div key={a} className="flex gap-3"><span className="shrink-0 w-[46%] truncate">{a}</span><span className="term-dim min-w-0 truncate">{b}</span></div>)}
+        {termHelpGroups().map((g) => (
+          <div key={g.title} className="mb-2">
+            <div className="term-dim">{g.title}</div>
+            {g.rows.map(([a, b]) => <div key={a} className="flex gap-3"><span className="shrink-0 w-[46%] truncate">{a}</span><span className="term-dim min-w-0 truncate">{b}</span></div>)}
+          </div>
+        ))}
       </div>
       {cmd({ mode: 'cmd', onSubmit: () => {} })}
     </>

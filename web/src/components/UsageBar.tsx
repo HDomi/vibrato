@@ -4,6 +4,7 @@ import { loadUsage, useUsage } from '../lib/usageStore';
 import { t, useLang } from '../lib/i18n';
 import { UpdateBadge } from './UpdatePanel';
 import Icon from './Icon';
+import TermHelpPopover from './term/TermHelp';
 import { useHostClients, useRemoteState, useRemoteUnread } from '../lib/remote';
 import { useScheduleCount } from '../lib/scheduleCount';
 import { PLATFORM } from '../platform';
@@ -148,7 +149,11 @@ export default function UsageBar({ mode, onMode, onPickFolder, onOpenSettings, t
   const windowButtons = typeof window !== 'undefined' && !!window.vibe?.isElectron && PLATFORM.windowButtons && !fullScreen;
   const claudeError = loadError ?? u?.errors.find((e) => e.startsWith('claude:'));
   const codexError = loadError ?? u?.errors.find((e) => e.startsWith('codex:'));
-  const showFolder = mode === 'vibe' && !!onPickFolder;
+  // Terminal mode opens projects by alias: no folder button there.
+  const showFolder = mode === 'vibe' && !!onPickFolder && !termMode;
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => { if (!(mode === 'vibe' && termMode)) setHelpOpen(false); }, [mode, termMode]);
   const openBrowser = typeof window !== 'undefined' && PLATFORM.inAppBrowser ? window.vibe?.openBrowser : undefined;
 
   return (
@@ -164,6 +169,12 @@ export default function UsageBar({ mode, onMode, onPickFolder, onOpenSettings, t
           <span className="mr-2"><CircleButton title={t(termMode ? 'term.toggle.off' : 'term.toggle.on')} onClick={onToggleTerm} active={termMode}><Icon name="terminal" size={15} /></CircleButton></span>
         )}
         {onOpenSettings && <CircleButton title={t('common.settings')} onClick={onOpenSettings}><Icon name="gear" size={15} /></CircleButton>}
+        {mode === 'vibe' && termMode && (
+          <span ref={helpRef} className="relative ml-2">
+            <CircleButton title={t('term.help.button')} onClick={() => setHelpOpen((v) => !v)} active={helpOpen}><span className="text-[15px] font-semibold leading-none">?</span></CircleButton>
+            {helpOpen && <TermHelpPopover anchor={helpRef} onClose={() => setHelpOpen(false)} />}
+          </span>
+        )}
         <span className="ml-1.5"><UpdateBadge onWall /></span>
       </div>
       {/* The browser button hangs off the capsule's right edge so the tabs stay centered. */}
