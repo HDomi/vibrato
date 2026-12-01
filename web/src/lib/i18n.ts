@@ -2161,6 +2161,7 @@ const en: Record<string, string> = {
   'term.pane.unzoom': 'Back to the layout (⌘↩)',
   'term.pane.close': 'Close window (⌘W)',
   'term.help.main': 'this window becomes the main (largest) one · zoom alone',
+  'term.help.keys': 'lists: ↑↓ Home End PgUp PgDn (Ctrl+J K U D) · a session: PgUp PgDn scroll its plan, Ctrl+C stops',
 };
 
 const ko: Record<string, string> = {
@@ -4302,6 +4303,7 @@ const ko: Record<string, string> = {
   'term.pane.unzoom': '원래 배치로 (⌘↩)',
   'term.pane.close': '창 닫기 (⌘W)',
   'term.help.main': '이 창을 메인(가장 큰 창)으로 · 혼자 확대',
+  'term.help.keys': '목록: ↑↓ Home End PgUp PgDn (Ctrl+J K U D) · 세션: PgUp PgDn 계획 스크롤, Ctrl+C 중지',
 };
 
 const dict: Record<Lang, Record<string, string>> = { en, ko };

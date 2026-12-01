@@ -214,6 +214,7 @@ switch (cmd) {
     const stage = sync();
     run('tsc', ['-p', 'tsconfig.json', '--noEmit'], stage);
     run('tsc', ['-p', path.join('web', 'tsconfig.json'), '--noEmit'], stage);
+    run('tsc', ['-p', path.join('tui', 'tsconfig.json'), '--noEmit'], stage);
     break;
   }
   case 'test': {
@@ -255,6 +256,12 @@ switch (cmd) {
     children([['vite', [], {}], ['tsx', ['watch', path.join('server', 'index.ts')], serverEnv({ VIBRATO_DEV: '1' })]]);
     break;
   }
+  case 'tui': {
+    // The text client (tui/) against the running app's server; VIBRATO_PORT picks another one.
+    const stage = sync();
+    run('tsx', [path.join('tui', 'index.ts')], stage, process.env);
+    break;
+  }
   case 'serve': {
     sync();
     children([['tsx', [path.join('server', 'index.ts')], serverEnv()]]);
@@ -277,5 +284,5 @@ switch (cmd) {
     console.log(`platform: ${target}: recorded ${Object.keys(now).length} replaced base file(s) as reviewed`);
     break;
   }
-  default: fail('usage: platform.cjs <build:main|build:web|build:native|typecheck|test|test:ui|dev|serve|stage|check|accept> [--target=mac|windows]');
+  default: fail('usage: platform.cjs <build:main|build:web|build:native|typecheck|test|test:ui|dev|serve|tui|stage|check|accept> [--target=mac|windows]');
 }

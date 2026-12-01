@@ -148,6 +148,11 @@ function useList(rows: ListRow[], env: TermEnv, paneId: string) {
     if (value) return false;
     if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'j')) { setSel(Math.min(cur + 1, rows.length - 1)); return true; }
     if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'k')) { setSel(Math.max(cur - 1, 0)); return true; }
+    // Vim-like jumps that do not take letters away from the command line: Home / End, page up / down.
+    if (e.key === 'Home') { setSel(0); return true; }
+    if (e.key === 'End') { setSel(Math.max(0, rows.length - 1)); return true; }
+    if (e.key === 'PageDown' || (e.ctrlKey && e.key === 'd')) { setSel(Math.min(cur + 10, rows.length - 1)); return true; }
+    if (e.key === 'PageUp' || (e.ctrlKey && e.key === 'u')) { setSel(Math.max(cur - 10, 0)); return true; }
     if (e.key === 'Enter' && rows[cur]) { rows[cur].onOpen(); return true; }
     if (e.key.length === 1 && rows[cur]?.onKey?.(e.key)) return true;
     return false;
@@ -180,7 +185,7 @@ export function HelpBody({ cmd }: BodyProps) {
     ['/words', t('term.help.search')], ['> 2', t('term.help.send')], ['theme green|amber|mono|default · font 14|+|-', t('term.help.look')],
     [`main · zoom · ${k('⇧⌘↩')}`, t('term.help.main')], [`${k('⌘N')} · ${k('⌘W')}`, t('term.help.newClose')], [`${k('⌘K')}`, t('term.help.cmd')], [`${k('⌘↩')}`, t('term.help.zoom')],
     [`${k('⌘⌥')}←↑→↓ · ${k('⌘⌥⇧')}←↑→↓`, t('term.help.move')], [`${k('⌘1')}…9 · ${k('⌘[')} ${k('⌘]')}`, t('term.help.focusResize')],
-    [`${k('⌘⇧T')}`, t('term.help.toggle')],
+    [`${k('⌘⇧T')}`, t('term.help.toggle')], ['↑↓ Home End PgUp PgDn', t('term.help.keys')],
   ];
   return (
     <>
@@ -264,6 +269,7 @@ export function SessionBody({ pane, env, cmd }: BodyProps) {
   const remote = useRemoteChat(host ? id : null);
   const s: ChatSession | null = host ? remote : (id ? env.S.sessions[id] ?? null : null);
   const [mode, setMode] = useState<'msg' | 'cmd'>('msg');
+  const planBox = useRef<HTMLDivElement>(null);
   const b = host ? remoteBridge() : null;
   // A remote pane restored from the saved layout: start following its session again (the host replays it).
   useEffect(() => { if (host && id && !remote) void watchSession({ id, agent: 'claude', cwd: pane.target.project ?? '' }).catch(() => {}); }, [host, id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -301,13 +307,22 @@ export function SessionBody({ pane, env, cmd }: BodyProps) {
       if (o) { act.answer(question.id, { [q.question]: o.label }); return true; }
     }
     if (e.key === 'c' && e.ctrlKey && running) { act.interrupt(); return true; }
+    // Page up / down (Ctrl+U / D), Home / End scroll the plan while the line is empty.
+    const scroller = planBox.current?.querySelector<HTMLElement>('.overflow-y-auto, .overflow-auto');
+    if (scroller) {
+      const page = scroller.clientHeight * 0.8;
+      if (e.key === 'PageDown' || (e.ctrlKey && e.key === 'd')) { scroller.scrollBy({ top: page }); return true; }
+      if (e.key === 'PageUp' || (e.ctrlKey && e.key === 'u')) { scroller.scrollBy({ top: -page }); return true; }
+      if (e.key === 'Home') { scroller.scrollTop = 0; return true; }
+      if (e.key === 'End') { scroller.scrollTop = scroller.scrollHeight; return true; }
+    }
     return false;
   };
   const hint = approval ? t('term.session.approveHint', { tool: approval.toolName, always: approval.canAlwaysAllow ? ' · a' : '' })
     : question ? t('term.session.questionHint') : running ? t('term.session.runningHint') : t('term.session.placeholder');
   return (
     <>
-      <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+      <div ref={planBox} className="flex-1 min-h-0 overflow-hidden flex flex-col">
         <SubagentProvider value={subagents}>
           <PlanView items={s.items} cwd={s.cwd} activity={sessionActivity(s)} running={running} tasks={s.tasks} remote={!!host}
             onJump={() => {}} onApprove={act.approve} onAnswer={act.answer} />

@@ -28,6 +28,7 @@
     "test": "node scripts/platform.cjs test",
     "test:win": "node scripts/platform.cjs test --target=windows",
     "test:ui": "node scripts/platform.cjs test:ui",
+    "tui": "node scripts/platform.cjs tui",
     "app": "env -u ELECTRON_RUN_AS_NODE electron .",
     "postinstall": "git config core.hooksPath .githooks 2>/dev/null || true; chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null || true; scripts/brand-electron.sh || true",
     "brand": "scripts/brand-electron.sh",
