@@ -1,0 +1,575 @@
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import '@xterm/xterm/css/xterm.css';
+import { api, type Entry, type Favorite, type Listing, type ScheduleSnapshot, type HistoryHit } from '../../lib/api';
+import { displayTitle, isWorking, pendingRequests, type ChatItem, type ChatSession } from '../../lib/chatStore';
+import { buildPlan, type PlanTurn } from '../../lib/planView';
+import { t, useLang } from '../../lib/i18n';
+import { sessionActivity } from '../../lib/activity';
+import { closeTerminal, ensureStarted, fitTerminal, openTerminal, setTerminalFontSize, useTerminals } from '../../lib/terminals';
+import { remoteBridge, useRemoteChat, watchSession } from '../../lib/remote';
+import { complete, type CompleteContext } from '../../lib/term/complete';
+import { BUILTIN_PRESETS, type Pane, type Preset } from '../../lib/term/layout';
+import { ago, fit, sessionRows, type SessionRow } from '../../lib/term/rows';
+import { keyLabel } from '../../platform/strings';
+import { hasView } from '../../platform';
+import type { useSessions } from '../../lib/useSessions';
+import type { useBacklogs } from '../../lib/backlog';
+import { EMPTY_BACKLOG } from '../../lib/backlog';
+import PlanView from '../PlanView';
+import { SubagentProvider, type SubagentControls } from '../Subagents';
+import FileList from '../FileList';
+import Preview from '../Preview';
+import GitPanel from '../GitPanel';
+import RunPanel from '../RunPanel';
+import BacklogPanel from '../BacklogPanel';
+
+export type Sessions = ReturnType<typeof useSessions>;
+
+/** What every pane body gets from the workspace. */
+export interface TermEnv {
+  S: Sessions;
+  favorites: Favorite[];
+  B: ReturnType<typeof useBacklogs>;
+  presets: Preset[];
+  fontSize: number;
+  /** Alias, else folder name. */
+  projectName: (path: string | undefined) => string;
+  replace: (paneId: string, next: Partial<Omit<Pane, 'id'>>) => void;
+  note: (paneId: string, text: string, tone?: 'info' | 'error') => void;
+  /** Open a listed session in the pane (resuming a past one). */
+  openRow: (paneId: string, project: string, row: SessionRow, host?: string) => void;
+  /** Run a command line typed in a pane. */
+  run: (paneId: string, line: string) => void;
+  /** Focus this pane (clicks inside it). */
+  focus: (paneId: string) => void;
+  /** Rows a list pane shows, so the command line can open "2" + Enter. */
+  setRows: (paneId: string, open: ((n: number) => void) | null) => void;
+}
+
+// ---- plan progress (cached per items array: the status line asks for every session on each render) ----
+
+const planCache = new WeakMap<ChatItem[], PlanTurn | null>();
+export function lastTurn(items: ChatItem[]): PlanTurn | null {
+  let v = planCache.get(items);
+  if (v === undefined) { const turns = buildPlan(items); v = turns[turns.length - 1] ?? null; planCache.set(items, v); }
+  return v;
+}
+/** "3/5" of the latest request's plan, or '' without one. */
+export function progress(s: ChatSession): string {
+  const turn = lastTurn(s.items);
+  const steps = (turn as (PlanTurn & { steps?: { status: string }[] }) | null)?.steps ?? [];
+  return steps.length ? `${steps.filter((x) => x.status === 'completed').length}/${steps.length}` : '';
+}
+
+export function statusMark(s: ChatSession): { mark: string; cls: string; label: string } {
+  if (pendingRequests(s)) return { mark: '⏸', cls: 'term-warn', label: t('term.status.waiting') };
+  if (isWorking(s)) return { mark: '●', cls: 'term-warn', label: t('term.status.running') };
+  if (s.status === 'closed') return { mark: '○', cls: 'term-dim', label: t('term.status.closed') };
+  return { mark: '●', cls: 'term-ok', label: t('term.status.idle') };
+}
+
+// ---- command line ----
+
+interface CmdLineProps {
+  paneId: string;
+  mode: 'cmd' | 'msg';
+  history: string[];
+  ctx: CompleteContext;
+  /** Bumped by the workspace to move keyboard focus here (⌘K, pane focus). */
+  focusTick: number;
+  placeholder?: string;
+  onSubmit: (text: string) => void;
+  /** Keys the pane body handles first (approvals, list moves); true when used. */
+  onKey?: (e: React.KeyboardEvent<HTMLInputElement>, value: string) => boolean;
+  onEscape?: () => void;
+  note?: { text: string; tone: 'info' | 'error' } | null;
+}
+
+/** The pane's bottom line: `❯` for commands, `›` for messages to the session. ↑↓ history, Tab completion. */
+export function CmdLine({ paneId, mode, history, ctx, focusTick, placeholder, onSubmit, onKey, onEscape, note }: CmdLineProps) {
+  const [value, setValue] = useState('');
+  const [cands, setCands] = useState<string[]>([]);
+  const hist = useRef<number | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (focusTick) input.current?.focus(); }, [focusTick]);
+  const key = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (onKey?.(e, value)) { e.preventDefault(); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const v = value;
+      setValue(''); setCands([]); hist.current = null;
+      onSubmit(v);
+      return;
+    }
+    if (e.key === 'Escape') { if (value) { setValue(''); setCands([]); } else onEscape?.(); e.preventDefault(); return; }
+    if (e.key === 'Tab' && mode === 'cmd') {
+      e.preventDefault();
+      const c = complete(value, ctx);
+      setValue(c.value); setCands(c.candidates);
+      return;
+    }
+    const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
+    const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
+    if ((up || down) && mode === 'cmd' && history.length) {
+      e.preventDefault();
+      const i = hist.current === null ? (up ? history.length - 1 : null) : hist.current + (up ? -1 : 1);
+      if (i === null || i >= history.length) { hist.current = null; setValue(''); return; }
+      hist.current = Math.max(0, i);
+      setValue(history[hist.current]);
+    }
+  };
+  return (
+    <div className="shrink-0 border-t border-[var(--term-border)] px-2 py-1" data-term-cmd={paneId}>
+      {cands.length > 0 && <div className="term-dim truncate">{cands.join('  ')}</div>}
+      {note && <div className={`${note.tone === 'error' ? 'term-err' : 'term-dim'} whitespace-pre-wrap break-words`}>{note.text}</div>}
+      <div className="flex items-center gap-2">
+        <span className={mode === 'cmd' ? 'term-accent' : 'term-ok'}>{mode === 'cmd' ? '❯' : '›'}</span>
+        <input ref={input} value={value} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder={placeholder}
+          onChange={(e) => { setValue(e.target.value); if (cands.length) setCands([]); }} onKeyDown={key}
+          className="term-input flex-1 min-w-0" />
+      </div>
+    </div>
+  );
+}
+
+// ---- list (sessions, ps, search, presets, ls, sched) ----
+
+interface ListRow { key: string; cells: ReactNode; onOpen: () => void; onKey?: (k: string) => boolean }
+
+/** Arrow-key list driven from the command line: ↑↓ move while the line is empty, Enter opens, "2⏎" opens row 2. */
+function useList(rows: ListRow[], env: TermEnv, paneId: string) {
+  const [sel, setSel] = useState(0);
+  const cur = Math.min(sel, Math.max(0, rows.length - 1));
+  const ref = useRef(rows);
+  ref.current = rows;
+  useEffect(() => { env.setRows(paneId, (n) => ref.current[n - 1]?.onOpen()); return () => env.setRows(paneId, null); }, [paneId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>, value: string) => {
+    if (value) return false;
+    if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'j')) { setSel(Math.min(cur + 1, rows.length - 1)); return true; }
+    if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'k')) { setSel(Math.max(cur - 1, 0)); return true; }
+    if (e.key === 'Enter' && rows[cur]) { rows[cur].onOpen(); return true; }
+    if (e.key.length === 1 && rows[cur]?.onKey?.(e.key)) return true;
+    return false;
+  };
+  const view = (
+    <div className="flex-1 min-h-0 overflow-y-auto px-2 py-1">
+      {rows.map((r, i) => (
+        <div key={r.key} ref={i === cur ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+          onClick={() => setSel(i)} onDoubleClick={r.onOpen}
+          className={`flex gap-2 whitespace-nowrap cursor-default ${i === cur ? 'term-sel' : ''}`}>
+          <span className="term-dim w-6 shrink-0 text-right">{i + 1}</span>{r.cells}
+        </div>
+      ))}
+    </div>
+  );
+  return { onKey, view, selected: rows[cur] };
+}
+
+// ---- pane bodies ----
+
+export interface BodyProps { pane: Pane; env: TermEnv; focused: boolean; cmd: (p: Omit<CmdLineProps, 'paneId' | 'history' | 'ctx' | 'focusTick' | 'note'>) => ReactNode }
+
+export function HelpBody({ cmd }: BodyProps) {
+  useLang();
+  const k = (s: string) => keyLabel(s);
+  const lines: [string, string][] = [
+    ['fr', t('term.help.list')], ['fr 2 · fr last', t('term.help.open')], ['fr new [cx|cl] [-w] [msg]', t('term.help.new')],
+    ['fr tm · fm · git · run · bl', t('term.help.tools')], ['fr dev · fr <preset>', t('term.help.preset')], ['home:fr …', t('term.help.remote')],
+    ['ls · ps · sched · presets', t('term.help.lists')], ['save <name> · load <name>', t('term.help.save')], ['all <msg>', t('term.help.all')],
+    ['/words', t('term.help.search')], ['> 2', t('term.help.send')], ['theme green|amber|mono|default · font 14|+|-', t('term.help.look')],
+    [`${k('⌘N')} · ${k('⌘W')}`, t('term.help.newClose')], [`${k('⌘K')}`, t('term.help.cmd')], [`${k('⌘↩')}`, t('term.help.zoom')],
+    [`${k('⌘⌥')}←↑→↓ · ${k('⌘⌥⇧')}←↑→↓`, t('term.help.move')], [`${k('⌘1')}…9 · ${k('⌘[')} ${k('⌘]')}`, t('term.help.focusResize')],
+    [`${k('⌘⇧T')}`, t('term.help.toggle')],
+  ];
+  return (
+    <>
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2">
+        <div className="term-accent mb-1">{t('term.help.title')}</div>
+        {lines.map(([a, b]) => <div key={a} className="flex gap-3"><span className="shrink-0 w-[46%] truncate">{a}</span><span className="term-dim min-w-0 truncate">{b}</span></div>)}
+      </div>
+      {cmd({ mode: 'cmd', onSubmit: () => {} })}
+    </>
+  );
+}
+
+export function PromptBody({ cmd }: BodyProps) {
+  useLang();
+  return (
+    <>
+      <div className="flex-1 min-h-0 px-3 py-2 term-dim">
+        <div>{t('term.prompt.hello')}</div>
+        <div>{t('term.prompt.hint')}</div>
+      </div>
+      {cmd({ mode: 'cmd', placeholder: t('term.prompt.placeholder'), onSubmit: () => {} })}
+    </>
+  );
+}
+
+/** A project's sessions: open ones first, then past conversations to resume. */
+export function SessionsBody({ pane, env, cmd }: BodyProps) {
+  useLang();
+  const project = pane.target.project ?? '';
+  const host = pane.target.host;
+  const [past, setPast] = useState<{ agent: 'claude' | 'codex'; sessionId: string; summary: string; customTitle?: string; lastModified: number }[] | null>(null);
+  const [remoteLive, setRemoteLive] = useState<{ id: string; agent: 'claude' | 'codex'; cwd: string; title: string; lastActivity: number; running: boolean; waiting: number }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    if (host) {
+      const b = remoteBridge();
+      if (!b) return;
+      void b.call<{ agent: 'claude' | 'codex'; sessionId: string; title: string; lastModified: number }[]>('history', { cwd: project })
+        .then((h) => { if (alive) setPast(h.map((x) => ({ agent: x.agent, sessionId: x.sessionId, summary: x.title, lastModified: x.lastModified }))); }).catch(() => { if (alive) setPast([]); });
+      void b.call<typeof remoteLive>('sessions').then((l) => { if (alive) setRemoteLive(l.filter((s) => s.cwd === project)); }).catch(() => {});
+    } else {
+      api.history(project, 'all', 60).then((h) => { if (alive) setPast(h); }).catch(() => { if (alive) setPast([]); });
+    }
+    return () => { alive = false; };
+  }, [project, host]);
+  const live = host
+    ? remoteLive.map((s) => ({ id: s.id, agent: s.agent, cwd: s.cwd, title: s.title, status: s.running ? 'running' : 'idle', lastActivity: s.lastActivity }))
+    : Object.values(env.S.sessions).filter((s) => s.cwd === project || s.worktree?.origin === project);
+  const rows = sessionRows(live, past ?? [], (s) => (host ? s.title ?? '' : displayTitle(s as ChatSession, 80) ?? t('common.new')) || t('common.new'));
+  const list = useList(rows.map((r) => {
+    const s = r.live && !host ? env.S.sessions[r.live] : undefined;
+    const st = s ? statusMark(s) : r.live ? { mark: '●', cls: 'term-ok', label: '' } : { mark: ' ', cls: 'term-dim', label: '' };
+    return {
+      key: r.key,
+      onOpen: () => env.openRow(pane.id, project, r, host),
+      cells: (
+        <>
+          <span className={`${st.cls} w-3 shrink-0`}>{st.mark}</span>
+          <span className="term-dim w-12 shrink-0">{r.agent === 'codex' ? 'codex' : 'claude'}</span>
+          <span className="min-w-0 flex-1 truncate">{fit(r.title, 120)}</span>
+          {s && progress(s) && <span className="term-accent shrink-0">{progress(s)}</span>}
+          <span className="term-dim w-8 shrink-0 text-right">{r.at ? ago(r.at) : ''}</span>
+        </>
+      ),
+    };
+  }), env, pane.id);
+  return (
+    <>
+      <div className="shrink-0 px-3 pt-1 term-dim truncate">{t('term.sessions.head', { project: env.projectName(project) })}</div>
+      {past === null ? <div className="flex-1 px-3 term-dim">{t('term.loading')}</div> : rows.length ? list.view : <div className="flex-1 px-3 term-dim">{t('term.sessions.none')}</div>}
+      {cmd({ mode: 'cmd', onSubmit: () => {}, onKey: list.onKey, placeholder: t('term.sessions.placeholder') })}
+    </>
+  );
+}
+
+/** A session shown as its plan only; the line below talks to it. */
+export function SessionBody({ pane, env, cmd }: BodyProps) {
+  useLang();
+  const id = pane.target.sessionId ?? null;
+  const host = pane.target.host;
+  const remote = useRemoteChat(host ? id : null);
+  const s: ChatSession | null = host ? remote : (id ? env.S.sessions[id] ?? null : null);
+  const [mode, setMode] = useState<'msg' | 'cmd'>('msg');
+  const b = host ? remoteBridge() : null;
+  // A remote pane restored from the saved layout: start following its session again (the host replays it).
+  useEffect(() => { if (host && id && !remote) void watchSession({ id, agent: 'claude', cwd: pane.target.project ?? '' }).catch(() => {}); }, [host, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const act = {
+    send: (text: string) => { if (!s) return; if (b) void b.call('send', { sessionId: s.id, text }).catch((e: Error) => env.note(pane.id, e.message, 'error')); else env.S.send(s.id, text, []); },
+    approve: (requestId: string, decision: 'allow' | 'allow_always' | 'deny', message?: string) => { if (!s) return; if (b) void b.call('approve', { sessionId: s.id, requestId, decision, message }); else env.S.approve(s.id, requestId, decision, message); },
+    answer: (requestId: string, answers: Record<string, string>) => { if (!s) return; if (b) void b.call('answer', { sessionId: s.id, requestId, answers }); else env.S.answer(s.id, requestId, answers); },
+    interrupt: () => { if (!s) return; if (b) void b.call('interrupt', { sessionId: s.id }); else env.S.interrupt(s.id); },
+  };
+  const subagents = useMemo<SubagentControls>(() => ({
+    tasks: s?.tasks, cwd: s?.cwd ?? '', agentSessionId: s?.agent === 'claude' ? s?.agentSessionId : undefined,
+    stop: s && !host && s.agent === 'claude' ? (taskId: string) => env.S.stopTask(s.id, taskId) : undefined,
+    background: s && !host && s.agent === 'claude' ? (toolUseId: string) => env.S.backgroundTask(s.id, toolUseId) : undefined,
+  }), [s?.tasks, s?.cwd, s?.agentSessionId, s?.agent, s?.id, host]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!s) {
+    return (
+      <>
+        <div className="flex-1 px-3 py-2 term-dim">{t('term.session.gone')}</div>
+        {cmd({ mode: 'cmd', onSubmit: () => {}, onEscape: () => env.replace(pane.id, { kind: pane.target.project ? 'sessions' : 'prompt', target: { project: pane.target.project, host } }) })}
+      </>
+    );
+  }
+  const running = s.status === 'running' || s.status === 'compacting';
+  const approval = [...s.items].reverse().find((it): it is Extract<ChatItem, { kind: 'approval' }> => it.kind === 'approval' && !it.decision);
+  const question = [...s.items].reverse().find((it): it is Extract<ChatItem, { kind: 'question' }> => it.kind === 'question' && !it.resolved);
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>, value: string) => {
+    if (mode !== 'msg' || value) return false;
+    if (approval && (e.key === 'y' || e.key === 'n' || (e.key === 'a' && approval.canAlwaysAllow))) {
+      act.approve(approval.id, e.key === 'y' ? 'allow' : e.key === 'a' ? 'allow_always' : 'deny');
+      return true;
+    }
+    if (question && question.questions.length === 1 && !question.questions[0].multiSelect && /^[1-9]$/.test(e.key)) {
+      const q = question.questions[0];
+      const o = q.options[Number(e.key) - 1];
+      if (o) { act.answer(question.id, { [q.question]: o.label }); return true; }
+    }
+    if (e.key === 'c' && e.ctrlKey && running) { act.interrupt(); return true; }
+    return false;
+  };
+  const hint = approval ? t('term.session.approveHint', { tool: approval.toolName, always: approval.canAlwaysAllow ? ' · a' : '' })
+    : question ? t('term.session.questionHint') : running ? t('term.session.runningHint') : t('term.session.placeholder');
+  return (
+    <>
+      <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+        <SubagentProvider value={subagents}>
+          <PlanView items={s.items} cwd={s.cwd} activity={sessionActivity(s)} running={running} tasks={s.tasks} remote={!!host}
+            onJump={() => {}} onApprove={act.approve} onAnswer={act.answer} />
+        </SubagentProvider>
+      </div>
+      {cmd({
+        mode, placeholder: mode === 'cmd' ? undefined : hint, onKey,
+        onSubmit: (text) => { if (mode === 'msg') { if (text.trim()) act.send(text.trim()); } else setMode('msg'); },
+        onEscape: () => { if (mode === 'cmd') setMode('msg'); else env.replace(pane.id, { kind: pane.target.project ? 'sessions' : 'prompt', target: { project: pane.target.project, host } }); },
+      })}
+      <CmdModeSwitch paneId={pane.id} onCmd={() => setMode('cmd')} />
+    </>
+  );
+}
+
+/** ⌘K in a session pane turns its message line into a command line (the workspace sends `term:cmd`). */
+function CmdModeSwitch({ paneId, onCmd }: { paneId: string; onCmd: () => void }) {
+  useEffect(() => {
+    const h = (e: Event) => { if ((e as CustomEvent<string>).detail === paneId) onCmd(); };
+    window.addEventListener('term:cmd', h);
+    return () => window.removeEventListener('term:cmd', h);
+  }, [paneId, onCmd]);
+  return null;
+}
+
+/** A shell in the project folder, owned by this pane (closed with it). */
+export function ShellBody({ pane, env, focused, cmd }: BodyProps) {
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const { tabs } = useTerminals();
+  const idRef = useRef<number | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+  // One shell per pane; its id is kept on the pane (arg) so a re-render or relaunch of the view finds it again.
+  useEffect(() => {
+    const known = pane.arg ? Number(pane.arg) : NaN;
+    if (Number.isFinite(known) && tabs.some((x) => x.id === known)) { idRef.current = known; return; }
+    const tab = openTerminal(pane.target.project ?? '~', undefined, undefined, { pane: true, fontSize: env.fontSize });
+    idRef.current = tab.id;
+    env.replace(pane.id, { arg: String(tab.id) });
+  }, [pane.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tab = tabs.find((x) => x.id === (idRef.current ?? Number(pane.arg)));
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !tab) return;
+    el.appendChild(tab.host);
+    ensureStarted(tab.id);
+    fitTerminal(tab.id);
+    const ro = new ResizeObserver(() => fitTerminal(tab.id));
+    ro.observe(el);
+    return () => { ro.disconnect(); if (tab.host.parentNode === el) el.removeChild(tab.host); };
+  }, [tab?.id, tab?.host]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tab) setTerminalFontSize(tab.id, env.fontSize); }, [tab?.id, env.fontSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (focused && !cmdOpen && tab) tab.host.querySelector('textarea')?.focus(); }, [focused, cmdOpen, tab?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const h = (e: Event) => { if ((e as CustomEvent<string>).detail === pane.id) setCmdOpen(true); };
+    window.addEventListener('term:cmd', h);
+    return () => window.removeEventListener('term:cmd', h);
+  }, [pane.id]);
+  return (
+    <>
+      <div ref={host} className="flex-1 min-h-0 relative" />
+      {tab && tab.status !== 'open' && <div className="absolute top-7 right-3 term-dim">{tab.status === 'closed' ? t('terminal.exited') : t('terminal.connecting')}</div>}
+      {cmdOpen && cmd({ mode: 'cmd', onSubmit: () => setCmdOpen(false), onEscape: () => setCmdOpen(false) })}
+    </>
+  );
+}
+
+/** Stops the pane's shell when the pane goes away for good (closed or turned into something else). */
+export function disposePane(p: Pane) {
+  if (p.kind === 'tm' && p.arg && Number.isFinite(Number(p.arg))) closeTerminal(Number(p.arg));
+}
+
+/** The project's files; Enter on a file previews it in place, Esc goes back. */
+export const FilesBody = memo(function FilesBody({ pane, env, focused, cmd }: BodyProps) {
+  const root = pane.target.project ?? '~';
+  const [dir, setDir] = useState(pane.arg || root);
+  const [listing, setListing] = useState<Listing | null>(null);
+  const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  const [tick, setTick] = useState(0);
+  const [preview, setPreview] = useState<Entry | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let alive = true;
+    api.list(dir).then((l) => { if (alive) { setListing(l); setError(null); } }).catch((e: Error & { code?: string }) => { if (alive) setError({ code: e.code ?? 'ERR', message: e.message }); });
+    return () => { alive = false; };
+  }, [dir, tick]);
+  useEffect(() => { if (dir !== pane.arg) env.replace(pane.id, { arg: dir }); }, [dir]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (focused && !preview) box.current?.querySelector<HTMLElement>('[data-own-find]')?.focus(); }, [focused, preview]);
+  return (
+    <>
+      <div ref={box} className="flex-1 min-h-0 relative" onKeyDownCapture={(e) => { if (preview && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setPreview(null); } }}>
+        <div className={`absolute inset-0 ${preview ? 'invisible' : ''}`}>
+          <FileList listing={listing} error={error} isFavorite={env.favorites.some((f) => f.path === listing?.path)}
+            onNavigate={(p) => setDir(p)} onPreview={(e) => setPreview(e)} onToggleFavorite={() => {}} onRefresh={() => setTick((n) => n + 1)}
+            onAttach={(entries) => window.dispatchEvent(new CustomEvent('term:pick', { detail: { paneId: pane.id, entries: entries.filter((x) => !x.isDir) } }))} />
+        </div>
+        {preview && <div className="absolute inset-0" tabIndex={-1} ref={(el) => el?.focus()}><Preview entry={preview} /></div>}
+      </div>
+      {cmd({ mode: 'cmd', onSubmit: () => {}, onEscape: () => setPreview(null) })}
+    </>
+  );
+});
+
+export function GitBody({ pane, cmd }: BodyProps) {
+  return (
+    <>
+      <div className="flex-1 min-h-0 relative"><div className="absolute inset-0"><GitPanel cwd={pane.target.project ?? null} visible /></div></div>
+      {cmd({ mode: 'cmd', onSubmit: () => {} })}
+    </>
+  );
+}
+
+export function RunBody({ pane, cmd }: BodyProps) {
+  return (
+    <>
+      <div className="flex-1 min-h-0 relative"><div className="absolute inset-0"><RunPanel cwd={pane.target.project ?? null} visible /></div></div>
+      {cmd({ mode: 'cmd', onSubmit: () => {} })}
+    </>
+  );
+}
+
+export function BacklogBody({ pane, env, cmd }: BodyProps) {
+  const project = pane.target.project ?? '';
+  const backlog = env.B.backlogs[project] ?? EMPTY_BACKLOG;
+  return (
+    <>
+      <div className="flex-1 min-h-0 overflow-y-auto p-2">
+        <BacklogPanel backlog={backlog} onChange={(fn) => env.B.update(project, fn)} compact
+          onFocusSession={(id) => env.replace(pane.id, { kind: 'session', target: { project, sessionId: env.S.replaced[id] ?? id } })} />
+      </div>
+      {cmd({ mode: 'cmd', onSubmit: () => {} })}
+    </>
+  );
+}
+
+/** Every open session: Enter shows it here, y / n answer its approval on the spot. */
+export function PsBody({ pane, env, cmd }: BodyProps) {
+  useLang();
+  const all = Object.values(env.S.sessions).sort((a, b) => (pendingRequests(b) - pendingRequests(a)) || ((b.lastActivity ?? 0) - (a.lastActivity ?? 0)));
+  const list = useList(all.map((s) => {
+    const st = statusMark(s);
+    const project = s.worktree?.origin ?? s.cwd;
+    const approval = [...s.items].reverse().find((it): it is Extract<ChatItem, { kind: 'approval' }> => it.kind === 'approval' && !it.decision);
+    return {
+      key: s.id,
+      onOpen: () => env.replace(pane.id, { kind: 'session', target: { project, sessionId: s.id } }),
+      onKey: (k: string) => {
+        if (!approval || (k !== 'y' && k !== 'n')) return false;
+        env.S.approve(s.id, approval.id, k === 'y' ? 'allow' : 'deny');
+        return true;
+      },
+      cells: (
+        <>
+          <span className={`${st.cls} w-3 shrink-0`}>{st.mark}</span>
+          <span className="w-14 shrink-0 truncate term-accent">{env.projectName(project)}</span>
+          <span className="term-dim w-12 shrink-0">{s.agent}</span>
+          <span className="min-w-0 flex-1 truncate">{displayTitle(s, 80) ?? t('common.new')}</span>
+          {approval ? <span className="term-warn shrink-0">{t('term.ps.approve', { tool: approval.toolName })}</span> : <span className="term-accent shrink-0">{progress(s)}</span>}
+          <span className="term-dim w-28 shrink-0 truncate text-right">{sessionActivity(s) ?? st.label}</span>
+        </>
+      ),
+    };
+  }), env, pane.id);
+  return (
+    <>
+      <div className="shrink-0 px-3 pt-1 term-dim">{t('term.ps.head', { n: all.length })}</div>
+      {all.length ? list.view : <div className="flex-1 px-3 term-dim">{t('term.ps.none')}</div>}
+      {cmd({ mode: 'cmd', onSubmit: () => {}, onKey: list.onKey })}
+    </>
+  );
+}
+
+export function LsBody({ pane, env, cmd }: BodyProps) {
+  useLang();
+  const favs = [...env.favorites].sort((a, b) => (a.alias ? 0 : 1) - (b.alias ? 0 : 1) || a.name.localeCompare(b.name));
+  const list = useList(favs.map((f) => ({
+    key: f.path,
+    onOpen: () => env.replace(pane.id, { kind: 'sessions', target: { project: f.path } }),
+    cells: (<><span className="term-accent w-10 shrink-0">{f.alias ?? '—'}</span><span className="w-40 shrink-0 truncate">{f.name}</span><span className="term-dim min-w-0 truncate">{f.path}</span></>),
+  })), env, pane.id);
+  return (
+    <>
+      <div className="shrink-0 px-3 pt-1 term-dim">{t('term.ls.head')}</div>
+      {favs.length ? list.view : <div className="flex-1 px-3 term-dim">{t('term.ls.none')}</div>}
+      {cmd({ mode: 'cmd', onSubmit: () => {}, onKey: list.onKey })}
+    </>
+  );
+}
+
+export function PresetsBody({ pane, env, cmd }: BodyProps) {
+  useLang();
+  const all = [...env.presets, ...BUILTIN_PRESETS.filter((b) => !env.presets.some((p) => p.name === b.name))];
+  const list = useList(all.map((p) => ({
+    key: p.name,
+    onOpen: () => env.run(pane.id, `load ${p.name}`),
+    cells: (<><span className="term-accent w-16 shrink-0">{p.name}</span><span className="term-dim min-w-0 truncate">{p.panes.map((x) => x.project ? `${x.kind}:${env.projectName(x.project)}` : x.kind).join('  ')}{BUILTIN_PRESETS.some((b) => b === p) ? `  (${t('term.presets.builtin')})` : ''}</span></>),
+  })), env, pane.id);
+  return (
+    <>
+      <div className="shrink-0 px-3 pt-1 term-dim">{t('term.presets.head')}</div>
+      {list.view}
+      {cmd({ mode: 'cmd', onSubmit: () => {}, onKey: list.onKey })}
+    </>
+  );
+}
+
+/** Past conversations matching `/words`; Enter resumes one here. */
+export function SearchBody({ pane, env, cmd }: BodyProps) {
+  useLang();
+  const [hits, setHits] = useState<HistoryHit[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setHits(null);
+    api.historySearch(pane.arg ?? '').then((h) => { if (alive) setHits(h); }).catch(() => { if (alive) setHits([]); });
+    return () => { alive = false; };
+  }, [pane.arg]);
+  const list = useList((hits ?? []).map((h) => ({
+    key: h.agent + h.sessionId,
+    onOpen: () => { if (h.cwd) env.openRow(pane.id, h.cwd, { key: h.sessionId, agent: h.agent, title: h.title, resume: h.sessionId, at: h.lastModified }); },
+    cells: (<><span className="term-accent w-14 shrink-0 truncate">{h.cwd ? env.projectName(h.cwd) : '~'}</span><span className="w-48 shrink-0 truncate">{h.title}</span><span className="term-dim min-w-0 flex-1 truncate">{h.snippet.replace(/\s+/g, ' ')}</span><span className="term-dim w-8 shrink-0 text-right">{ago(h.lastModified)}</span></>),
+  })), env, pane.id);
+  return (
+    <>
+      <div className="shrink-0 px-3 pt-1 term-dim truncate">{t('term.search.head', { q: pane.arg ?? '' })}</div>
+      {hits === null ? <div className="flex-1 px-3 term-dim">{t('term.loading')}</div> : hits.length ? list.view : <div className="flex-1 px-3 term-dim">{t('term.search.none')}</div>}
+      {cmd({ mode: 'cmd', onSubmit: () => {}, onKey: list.onKey })}
+    </>
+  );
+}
+
+/** Schedules (macOS): Enter runs one now. */
+export function SchedBody({ pane, env, cmd }: BodyProps) {
+  useLang();
+  const [snap, setSnap] = useState<ScheduleSnapshot | null>(null);
+  useEffect(() => { if (hasView('schedule')) api.schedules().then(setSnap).catch(() => setSnap(null)); }, []);
+  const list = useList((snap?.schedules ?? []).map((s) => ({
+    key: s.id,
+    onOpen: () => { if (window.confirm(t('term.sched.confirm', { name: s.name }))) api.scheduleRunNow(s.id).then((x) => { setSnap(x); env.note(pane.id, t('term.sched.started', { name: s.name })); }).catch((e: Error) => env.note(pane.id, e.message, 'error')); },
+    cells: (<><span className={`${s.enabled ? 'term-ok' : 'term-dim'} w-3 shrink-0`}>{s.enabled ? '●' : '○'}</span><span className="w-40 shrink-0 truncate">{s.name}</span><span className="term-accent w-28 shrink-0 truncate">{s.cron}</span><span className="term-dim min-w-0 truncate">{env.projectName(s.cwd)} · {s.agent}</span></>),
+  })), env, pane.id);
+  if (!hasView('schedule')) return (<><div className="flex-1 px-3 py-2 term-dim">{t('term.sched.unavailable')}</div>{cmd({ mode: 'cmd', onSubmit: () => {} })}</>);
+  return (
+    <>
+      <div className="shrink-0 px-3 pt-1 term-dim">{t('term.sched.head')}</div>
+      {snap === null ? <div className="flex-1 px-3 term-dim">{t('term.loading')}</div> : list.view}
+      {cmd({ mode: 'cmd', onSubmit: () => {}, onKey: list.onKey })}
+    </>
+  );
+}
+
+/** Short label of what a pane shows, for its title line and the status line. */
+export function paneLabel(p: Pane, env: Pick<TermEnv, 'projectName' | 'S'>): string {
+  const proj = p.target.project ? env.projectName(p.target.project) : '';
+  const host = p.target.host ? `${p.target.host}:` : '';
+  switch (p.kind) {
+    case 'session': {
+      const s = p.target.sessionId && !p.target.host ? env.S.sessions[p.target.sessionId] : undefined;
+      return `${host}${proj} ${s ? (displayTitle(s, 30) ?? t('common.new')) : t('term.kind.session')}`.trim();
+    }
+    case 'sessions': return `${host}${proj} ${t('term.kind.sessions')}`.trim();
+    case 'prompt': return t('term.kind.prompt');
+    case 'search': return `/${p.arg ?? ''}`;
+    default: return `${proj} ${p.kind}`.trim();
+  }
+}
+

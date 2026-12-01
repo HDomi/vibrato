@@ -45,6 +45,7 @@ import { openSettingsPane, PermissionsError, permissionsSnapshot, removeClaudeRu
 import { ScheduleError } from './schedule.js';
 import { cleanFormTypes, FormTypeError } from '../web/src/lib/promptForm.js';
 import { aliasProblem, normalizeAlias } from '../web/src/lib/term/command.js';
+import { registerTermRoutes } from './termState.js';
 import { FEATURES } from './os/features.js';
 import { registerOsRoutes } from './os/routes.js';
 import { OPEN_TARGETS, openFolder, type OpenTarget } from './os/files.js';
@@ -750,6 +751,7 @@ export function createApp(registry?: SessionRegistry, port = PORT, scheduler?: S
     }
   }));
   registerOsRoutes(app);
+  registerTermRoutes(app);
   app.post('/api/restart', (c) => { setTimeout(() => requestShutdown('restart requested', RESTART_EXIT_CODE), 300); return c.json({ ok: true }); });
 
   // Static SPA (production build)

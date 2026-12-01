@@ -331,3 +331,52 @@ select {
 @keyframes status-ring-wide { 0%, 25%, 75%, 100% { opacity: 0; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .status-ring::before, .status-ring::after { animation: none; } .status-ring::before { opacity: 1; } }
 @keyframes lock-shake { 10%, 90% { transform: translateX(-2px); } 20%, 80% { transform: translateX(4px); } 30%, 50%, 70% { transform: translateX(-8px); } 40%, 60% { transform: translateX(8px); } }
+
+/* VIBE terminal mode (components/term). `.text-mode` sits on the app root while it is on screen: no wallpaper,
+   no glass blur, shadows or motion, so the window costs the GPU next to nothing. Unlayered on purpose: it wins
+   over the glass classes in @layer components. */
+.text-mode { --wall-image: none; --wall-blur: none; }
+.text-mode.app-wall { background: var(--term-bg, #0b0d12); }
+.text-mode .glass, .text-mode .glass-fill, .text-mode .glass-ctl, .text-mode .glass-pop {
+  background: var(--term-bg, #0b0d12) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+.text-mode .glass-ctl, .text-mode .glass-pop { border: 1px solid var(--term-border, #2a2f3a) !important; }
+.text-mode *, .text-mode *::before, .text-mode *::after { animation: none !important; transition: none !important; }
+
+.term-root {
+  --term-bg: #0b0d12; --term-fg: #d7dae0; --term-dim: #6b7280; --term-accent: #7dd3fc; --term-border: #2a2f3a;
+  --term-warn: #fbbf24; --term-ok: #34d399; --term-err: #f87171; --term-sel: rgb(125 211 252 / .14);
+  background: var(--term-bg);
+  color: var(--term-fg);
+  font-family: Menlo, "SF Mono", Monaco, "Pretendard Variable", monospace;
+  font-size: var(--term-font, 13px);
+  line-height: 1.45;
+}
+/* Themes recolor Tailwind's own color variables inside the window, so the reused panels follow them too. */
+.term-root[data-theme="green"] {
+  --term-bg: #020a04; --term-fg: #33ff66; --term-dim: #1f8f3f; --term-accent: #8dffb0; --term-border: #0f3d1c; --term-sel: rgb(51 255 102 / .14);
+  --color-zinc-100: #b9ffcb; --color-zinc-200: #8dffb0; --color-zinc-300: #5cff8a; --color-zinc-400: #33cc66; --color-zinc-500: #1f8f3f; --color-zinc-600: #176b30; --color-white: #d6ffe1;
+}
+.term-root[data-theme="amber"] {
+  --term-bg: #0d0700; --term-fg: #ffb000; --term-dim: #a86f00; --term-accent: #ffd060; --term-border: #3d2a00; --term-sel: rgb(255 176 0 / .14);
+  --color-zinc-100: #ffe2a3; --color-zinc-200: #ffd060; --color-zinc-300: #ffc030; --color-zinc-400: #e0a000; --color-zinc-500: #a86f00; --color-zinc-600: #7a5000; --color-white: #fff0c8;
+}
+.term-root[data-theme="mono"] {
+  --term-bg: #000; --term-fg: #e5e5e5; --term-dim: #8a8a8a; --term-accent: #fff; --term-border: #333; --term-sel: rgb(255 255 255 / .12);
+}
+.term-pane { border: 1px solid var(--term-border); background: var(--term-bg); }
+.term-pane[data-focused="true"] { border-color: var(--term-accent); }
+.term-pane[data-attention="waiting"] { border-color: var(--term-warn); }
+.term-pane[data-attention="done"] { border-color: var(--term-ok); }
+.term-dim { color: var(--term-dim); }
+.term-accent { color: var(--term-accent); }
+.term-warn { color: var(--term-warn); }
+.term-ok { color: var(--term-ok); }
+.term-err { color: var(--term-err); }
+.term-sel { background: var(--term-sel); }
+.term-input { background: transparent; color: var(--term-fg); caret-color: var(--term-accent); outline: none; font: inherit; }
+.term-input::placeholder { color: var(--term-dim); }
+.text-mode .glass-ctl[aria-pressed="true"] { background: #d7dae0 !important; color: #0b0d12 !important; }

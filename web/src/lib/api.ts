@@ -165,6 +165,10 @@ export const api = {
   netKill: (pid: number, force: boolean) => post<{ ok: true }>('/api/net/kill', { pid, force }),
   projectIconUrl: (path: string) => `/api/project-icon?path=${q(path)}`,
   favorites: () => req<Favorites>('/api/favorites'),
+  /** VIBE terminal mode state (server/termState.ts). */
+  termState: () => req<{ layout: unknown; presets: import('./term/layout').Preset[]; history: string[]; theme: string; fontSize: number }>('/api/term'),
+  termPatch: (patch: { layout?: unknown; presets?: unknown; history?: string[]; historyAdd?: string; theme?: string; fontSize?: number }) =>
+    req<unknown>('/api/term', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }),
   addFavorite: (path: string, name?: string) => post<Favorites>('/api/favorites', { path, name }),
   removeFavorite: (path: string) => req<Favorites>(`/api/favorites?path=${q(path)}`, { method: 'DELETE' }),
   updateFavorite: (path: string, patch: { name?: string; group?: string | null; alias?: string | null }) =>

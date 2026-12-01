@@ -47,7 +47,10 @@ function TermView({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
 // Memoized: the app re-renders on every streaming update, and this panel stays mounted behind its tab.
 export default memo(function TerminalPanel({ cwd, visible }: Props) {
   useLang();
-  const { tabs, active } = useTerminals();
+  const all = useTerminals();
+  // Terminal mode windows own their shells; the panel lists only its own.
+  const tabs = all.tabs.filter((x) => !x.pane);
+  const active = all.active;
   const menu = useContextMenu();
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(null), 3000); return () => clearTimeout(timer); }, [note]);

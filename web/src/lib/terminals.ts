@@ -22,6 +22,8 @@ export interface TerminalTab {
   ws?: WebSocket;
   /** Server-side shell id: a reconnect within the server's grace period reattaches to the same process. */
   key: string;
+  /** Owned by a terminal mode window (VIBE > terminal mode): kept out of the right panel's tab strip. */
+  pane?: boolean;
 }
 /** Close code sent by the server when the shell process itself ended (do not reconnect). */
 const CLOSE_EXITED = 4000;
@@ -51,12 +53,23 @@ export function useTerminals(): TerminalState {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => state);
 }
 
-export function openTerminal(cwd: string, cmd?: string, title?: string): TerminalTab {
+export function openTerminal(cwd: string, cmd?: string, title?: string, opts: { pane?: boolean; fontSize?: number } = {}): TerminalTab {
   const host = document.createElement('div');
   host.className = 'absolute inset-0 p-2';
-  const tab: TerminalTab = { id: nextId++, title: title ?? (cmd ? cmd.split(' ')[0] : lastSegment(cwd) || 'shell'), cwd, cmd, status: 'connecting', host, key: crypto.randomUUID() };
-  publish({ tabs: [...state.tabs, tab], active: tab.id });
+  const tab: TerminalTab = { id: nextId++, title: title ?? (cmd ? cmd.split(' ')[0] : lastSegment(cwd) || 'shell'), cwd, cmd, status: 'connecting', host, key: crypto.randomUUID(), ...(opts.pane ? { pane: true } : {}) };
+  if (opts.fontSize) fontSizes.set(tab.id, opts.fontSize);
+  // A window's own shell does not take over the right panel's active tab.
+  publish({ tabs: [...state.tabs, tab], active: opts.pane ? state.active : tab.id });
   return tab;
+}
+
+/** Font size per shell (terminal mode windows follow its setting); the right panel keeps the default. */
+const fontSizes = new Map<number, number>();
+
+export function setTerminalFontSize(id: number, size: number) {
+  fontSizes.set(id, size);
+  const tab = state.tabs.find((t) => t.id === id);
+  if (tab?.term && tab.term.options.fontSize !== size) { tab.term.options.fontSize = size; fitTerminal(id); }
 }
 
 export function activateTerminal(id: number) { publish({ active: id }); }
@@ -71,8 +84,9 @@ export function closeTerminal(id: number) {
   try { if (tab.ws?.readyState === WebSocket.OPEN) tab.ws.send(JSON.stringify({ type: 'close' })); tab.ws?.close(); } catch { /* already closed */ }
   tab.term?.dispose();
   tab.host.remove();
+  fontSizes.delete(id);
   const tabs = state.tabs.filter((t) => t.id !== id);
-  publish({ tabs, active: state.active === id ? tabs[tabs.length - 1]?.id ?? null : state.active });
+  publish({ tabs, active: state.active === id ? tabs.filter((t) => !t.pane).pop()?.id ?? null : state.active });
 }
 
 /** First time the host is in the document: create xterm and connect the shell. Later mounts reuse both. */
@@ -80,7 +94,7 @@ export function ensureStarted(id: number) {
   const tab = state.tabs.find((t) => t.id === id);
   if (!tab || tab.term) return;
   const term = new Terminal({
-    fontFamily: 'Menlo, "SF Mono", Monaco, "Pretendard Variable", monospace', fontSize: 13, lineHeight: 1.2, cursorBlink: true,
+    fontFamily: 'Menlo, "SF Mono", Monaco, "Pretendard Variable", monospace', fontSize: fontSizes.get(id) ?? 13, lineHeight: 1.2, cursorBlink: true,
     theme: { background: '#0b0d12', foreground: '#e6e8ee', cursor: '#e6e8ee', selectionBackground: '#3b4252' },
     allowProposedApi: true, scrollback: 5000, macOptionIsMeta: true,
   });

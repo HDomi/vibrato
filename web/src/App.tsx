@@ -7,6 +7,7 @@ import { keepAwakeEnabled, workInProgress } from './lib/power';
 import { usePlatformApp } from './platform/app';
 import { requestNotificationPermission, useSessions, setOnScreenSession } from './lib/useSessions';
 import Dock from './components/Dock';
+import TermWorkspace, { type TermHandle } from './components/term/TermWorkspace';
 import SpaceBackdrop from './components/SpaceBackdrop';
 import FileList from './components/FileList';
 import Preview, { PreviewDialog } from './components/Preview';
@@ -53,6 +54,8 @@ const LS_RIGHT = 'vibe.right.collapsed';
 const LS_MODE = 'vibe.mode.view.v2';
 const LS_MODE_V1 = 'vibe.mode.view';
 const LS_ACTIVE_SESSION = 'vibe.active.session';
+/** VIBE shows the terminal mode (components/term) instead of the chat and panels. */
+const LS_TERM_MODE = 'vibe.termMode';
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|avif|bmp|svg|heic)$/i;
 
@@ -120,7 +123,7 @@ function AppInner() {
   useLayoutEffect(() => {
     if (firstView.current) { firstView.current = false; return; }
     const el = viewEls.current[view];
-    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches || (view === 'vibe' && termMode)) return;
     const timing = { duration: 260, easing: 'cubic-bezier(.2, .8, .2, 1)' };
     el.animate([{ left: `${slide === 'right' ? 16 : -16}px`, opacity: 0.55 }, { left: '0px', opacity: 1 }], timing);
     // Repaint the glass every frame of the slide so its fixed wallpaper copy stays lined up (see --glass-nudge in index.css).
@@ -131,6 +134,11 @@ function AppInner() {
     const id = window.setTimeout(() => setMountedViews(new Set(VIEW_ORDER)), 1500);
     return () => window.clearTimeout(id);
   }, []);
+  const [termMode, setTermMode] = useState(() => { try { return localStorage.getItem(LS_TERM_MODE) === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem(LS_TERM_MODE, termMode ? '1' : '0'); } catch { /* ignore */ } }, [termMode]);
+  const termHandle = useRef<TermHandle | null>(null);
+  /** The terminal mode is what is on screen: the app root drops the wallpaper, glass and motion (.text-mode). */
+  const textOnScreen = view === 'vibe' && termMode;
   const [agentActive, setAgentActive] = useState<string | 'new' | null>(null);
   useEffect(() => { try { localStorage.setItem(LS_MODE, view); } catch { /* ignore */ } }, [view]);
   useEffect(() => { try { activeSession ? localStorage.setItem(LS_ACTIVE_SESSION, activeSession) : localStorage.removeItem(LS_ACTIVE_SESSION); } catch { /* ignore */ } }, [activeSession]);
@@ -236,7 +244,7 @@ function AppInner() {
     api.pushRecent(p).then(setRecent).catch(() => {});
   }, [navigate]);
   // Notifications are skipped for the session on screen while the window is focused.
-  useEffect(() => { setOnScreenSession(view === 'agent' ? (agentActive && agentActive !== 'new' ? agentActive : null) : (session?.id ?? null)); }, [view, agentActive, session?.id]);
+  useEffect(() => { if (view === 'vibe' && termMode) return; setOnScreenSession(view === 'agent' ? (agentActive && agentActive !== 'new' ? agentActive : null) : (session?.id ?? null)); }, [view, agentActive, session?.id, termMode]);
   // Dock badges: sessions whose turn ended while their project was not on screen stay "done, unseen" until it is opened.
   const [unseen, setUnseen] = useState<Set<string>>(() => new Set());
   const lastWorking = useRef<Record<string, boolean>>({});
@@ -266,6 +274,7 @@ function AppInner() {
     if (id.startsWith('schedule:')) { const run = scheduleRuns.current.get(id.slice(9)); if (run) openRun(run); return; }
     const s = S.sessions[id];
     if (!s) return;
+    if (termMode && termHandle.current && view !== 'agent') { if (view !== 'vibe') setView('vibe'); termHandle.current.focusSession(id); return; }
     // The Agent view lists home-folder sessions only; a project session opens in VIBE.
     if (view === 'agent' && s.cwd === home?.home) setAgentActive(id);
     else { if (view === 'agent') setView('vibe'); if (!inProject(s, project)) openProject(s.worktree?.origin ?? s.cwd); setActiveSession(id); }
@@ -477,6 +486,14 @@ function AppInner() {
     if (inEditor && (k === 'w' || k === '/' || k === 's' || k === 'k')) return;
     // Tools mode has no sessions or panels; its own ⌘1-9 switch tools (see ToolboxView). Schedules have none either.
     if (view === 'tools' || view === 'schedule') return;
+    // ⇧⌘T: VIBE's terminal mode on / off.
+    if (view === 'vibe' && k === 't' && e.shiftKey && !e.altKey) { e.preventDefault(); setTermMode((v) => !v); return; }
+    // In terminal mode the windows own the shortcuts; ⌘/ (settings) and ⌘F stay the app's.
+    if (view === 'vibe' && termMode) {
+      if (termHandle.current?.key(e, k)) { e.preventDefault(); return; }
+      if (k === '/') { e.preventDefault(); setShowTools(true); }
+      return;
+    }
     if (k === 'p' && !e.shiftKey) { e.preventDefault(); if (project && view === 'vibe') setQuickOpen((v) => !v); }
     else if (k === 'j') { e.preventDefault(); setRightCollapsed((v) => !v); }
     else if (k === 'k') { e.preventDefault(); window.dispatchEvent(new Event('vibe:focus-composer')); }
@@ -524,12 +541,12 @@ function AppInner() {
 
   return (
       // isolate: the space wallpaper's canvas (z -10) then paints above this background and below the content.
-      <div className="app-wall isolate h-full flex flex-col overflow-hidden">
-        <SpaceBackdrop />
+      <div className={`app-wall isolate h-full flex flex-col overflow-hidden ${textOnScreen ? 'text-mode' : ''}`}>
+        {!textOnScreen && <SpaceBackdrop />}
         <Lightbox />
         <Toaster />
         {previewPopup && <PreviewDialog entry={previewPopup} onClose={() => setPreviewPopup(null)} />}
-        <UsageBar mode={view} onMode={setView} onPickFolder={pickFolder} onOpenSettings={() => setShowTools(true)} />
+        <UsageBar mode={view} onMode={setView} onPickFolder={pickFolder} onOpenSettings={() => setShowTools(true)} termMode={termMode} onToggleTerm={() => setTermMode((v) => !v)} />
         {/* Opened views stay mounted (hidden when another tab is on screen): switching back is instant and keeps their state. */}
         <div className="flex-1 min-h-0 relative">
         {VIEW_ORDER.filter((v) => mountedViews.has(v)).map((v) => (
@@ -546,6 +563,8 @@ function AppInner() {
           <Suspense fallback={null}><RemoteView /></Suspense>
           ) : v === 'schedule' ? (
           <Suspense fallback={null}><ScheduleView defaultCwd={project} projects={[...favorites.favorites.map((f) => f.path), ...recent]} onOpenRun={openRun} /></Suspense>
+          ) : termMode ? (
+          <TermWorkspace S={S} favorites={favorites.favorites} B={B} handle={termHandle} active={v === view} />
         ) : (
         <div className="flex-1 min-w-0 flex px-[42px] pb-4">
           <div className="w-[61px] shrink-0 flex items-center">

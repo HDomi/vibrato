@@ -32,6 +32,7 @@ import { useClock } from '../lib/clock';
 import { isAbsPath, isInside, joinPath, lastSegment, relativeTo, segments } from '../lib/paths';
 import { keyLabel } from '../platform/strings';
 import { SubagentProvider, type SubagentControls } from './Subagents';
+import { sessionActivity } from '../lib/activity';
 import { useEvent } from '../lib/useEvent';
 
 /** Same prompt to Claude and Codex, each in its own worktree, to compare and keep the better result. */
@@ -710,27 +711,7 @@ export default function ChatPanel({ cwd, scope = 'folder', session, onStart, onS
   const onWheel = (e: React.WheelEvent) => { if (e.deltaY < 0 && scroller.current && scroller.current.scrollHeight > scroller.current.clientHeight) { stick.current = false; setAtBottom(false); } };
 
   // What the agent is doing right now, for the CLI-style status line.
-  const activity = (() => {
-    if (!running) return null;
-    if (session.status === 'compacting') return t('activity.compacting');
-    const items = session.items;
-    for (let i = items.length - 1; i >= 0; i--) {
-      const it = items[i];
-      if (it.kind === 'user') break;
-      if (it.kind === 'approval' && !it.decision) return t('activity.waitingApproval');
-      if (it.kind === 'question' && !it.resolved) return t('activity.waitingAnswer');
-    }
-    let openTool: Extract<ChatItem, { kind: 'tool' }> | undefined;
-    for (let i = items.length - 1; i >= 0 && !openTool; i--) { const it = items[i]; if (it.kind === 'tool' && !it.done) openTool = it; }
-    if (openTool) {
-      const isSub = ['Agent', 'Task', 'SubAgent'].includes(openTool.name);
-      const detail = (() => { const i = (openTool.input ?? {}) as Record<string, unknown>; const v = i.command ?? i.file_path ?? i.pattern ?? i.query ?? i.description ?? ''; return String(v).split('\n')[0].slice(0, 60); })();
-      return `${isSub ? t('activity.subagent') : t('activity.running', { tool: openTool.name })}${detail ? ` · ${detail}` : ''}`;
-    }
-    const last = items[items.length - 1];
-    if (last?.kind === 'assistant' && last.streaming && !last.text) return t('activity.thinking');
-    return t('activity.working');
-  })();
+  const activity = sessionActivity(session);
 
   return (
     <div className="h-full flex flex-col min-w-0">

@@ -6,7 +6,7 @@
  *   4: the bottom-right splits, 3 keeps the right, 4 goes left. 5: that left part splits, 4 below, 5 on top. ...
  */
 
-import type { ToolKind } from './command';
+import type { ToolKind } from './command.js';
 
 export type PaneKind = 'prompt' | 'sessions' | 'session' | ToolKind | 'ps' | 'sched' | 'search' | 'help' | 'ls' | 'presets';
 

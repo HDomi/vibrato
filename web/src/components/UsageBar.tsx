@@ -18,6 +18,9 @@ interface Props {
   /** Shown in VIBE only. */
   onPickFolder?: () => void;
   onOpenSettings?: () => void;
+  /** VIBE's terminal mode (components/term): on, and the switch shown beside the folder button. */
+  termMode?: boolean;
+  onToggleTerm?: () => void;
 }
 
 function color(remain: number) {
@@ -91,10 +94,10 @@ export function UsageChip({ agent, label, win, error, loading, empty }: {
 }
 
 /** Round glass icon button for the title bar; 38px like the view switch capsule (1px border, 4px padding, 28px tabs). */
-function CircleButton({ title, onClick, children }: { title: string; onClick?: () => void; children: React.ReactNode }) {
+function CircleButton({ title, onClick, children, active }: { title: string; onClick?: () => void; children: React.ReactNode; active?: boolean }) {
   return (
-    <button type="button" title={title} aria-label={title} onClick={onClick}
-      className="titlebar-nodrag glass-ctl w-[38px] h-[38px] shrink-0 rounded-full flex items-center justify-center text-zinc-200 hover:text-white">
+    <button type="button" title={title} aria-label={title} aria-pressed={active} onClick={onClick}
+      className={`titlebar-nodrag glass-ctl w-[38px] h-[38px] shrink-0 rounded-full flex items-center justify-center ${active ? 'bg-selected! text-on-selected' : 'text-zinc-200 hover:text-white'}`}>
       {children}
     </button>
   );
@@ -133,7 +136,7 @@ function ModeTabs({ mode, onMode }: { mode: ViewMode; onMode: (m: ViewMode) => v
 }
 
 /** Title bar: folder + settings at the left, the view switch centered, usage on the right. No background: the wallpaper shows through. */
-export default function UsageBar({ mode, onMode, onPickFolder, onOpenSettings }: Props) {
+export default function UsageBar({ mode, onMode, onPickFolder, onOpenSettings, termMode, onToggleTerm }: Props) {
   useLang();
   const { usage: u, loading, error: loadError, forecast } = useUsage();
   // Settings > Agent CLIs > "Show status": a hidden agent's chips go, the rest stay flush right.
@@ -157,6 +160,9 @@ export default function UsageBar({ mode, onMode, onPickFolder, onOpenSettings }:
         <div className={`shrink-0 transition-[width,margin,opacity,scale] duration-300 ease-glass ${showFolder ? 'w-[38px] mr-2 opacity-100 scale-100' : 'w-0 mr-0 opacity-0 scale-75 pointer-events-none'}`} aria-hidden={!showFolder}>
           <CircleButton title={t('sidebar.openFolder')} onClick={onPickFolder}><Icon name="folderPlus" size={15} /></CircleButton>
         </div>
+        {mode === 'vibe' && onToggleTerm && (
+          <span className="mr-2"><CircleButton title={t(termMode ? 'term.toggle.off' : 'term.toggle.on')} onClick={onToggleTerm} active={termMode}><Icon name="terminal" size={15} /></CircleButton></span>
+        )}
         {onOpenSettings && <CircleButton title={t('common.settings')} onClick={onOpenSettings}><Icon name="gear" size={15} /></CircleButton>}
         <span className="ml-1.5"><UpdateBadge onWall /></span>
       </div>

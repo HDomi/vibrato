@@ -1,6 +1,6 @@
 /** Tab completion for the terminal mode's command line. Pure (shared with tests and tui/). */
 
-import { TOOL_KINDS } from './command';
+import { TOOL_KINDS } from './command.js';
 
 export interface CompleteContext {
   aliases: readonly string[];
