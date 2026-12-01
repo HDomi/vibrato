@@ -272,45 +272,53 @@ export default function Composer({ cwd, agent, disabled, running, mode, commands
   const removeAttachment = (path: string) => setAttachments((l) => l.filter((x) => x.path !== path));
 
   if (term) {
+    // Completion lists as plain rows above the line (no icons, no rounded popover).
+    const termPopup = (rows: { key: string; text: string; on: boolean; enter: () => void; pick: () => void }[], hint: string) => (
+      <div className="absolute bottom-full left-0 mb-0.5 z-10 w-[min(560px,100%)] border border-[var(--term-border)] bg-[var(--term-bg)]">
+        {rows.map((r) => (
+          <div key={r.key} onMouseEnter={r.enter} onMouseDown={(e) => { e.preventDefault(); r.pick(); }}
+            className={`px-1 truncate cursor-default ${r.on ? 'term-sel' : ''}`}>{r.text}</div>
+        ))}
+        <div className="px-1 term-dim">{hint}</div>
+      </div>
+    );
+    const nextMode = () => { const i = modes.findIndex((m) => m.id === mode); onMode(modes[(i + 1) % modes.length].id); };
     return (
-      <div className={`px-1 pb-2 ${dragging ? 'term-sel' : ''}`} data-term-composer=""
+      <div className={dragging ? 'term-sel' : ''} data-term-composer=""
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); }} onDragLeave={() => setDragging(false)}
         onDrop={(e) => { e.stopPropagation(); onDrop(e); }}>
         {attachments.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-1.5 pl-4">
+          <div className="flex flex-wrap gap-x-3">
             {attachments.map((a) => (
-              <div key={a.path} className="relative group" title={a.path}>
-                {a.kind === 'image'
-                  ? <img src={api.rawUrl(a.path)} alt={a.name} className="h-16 w-16 object-cover border border-[var(--term-border)] cursor-zoom-in" onClick={() => openLightbox(api.rawUrl(a.path), a.name)} />
-                  : <div className="h-16 px-2 flex items-center gap-1 border border-[var(--term-border)] max-w-50"><span className="term-accent shrink-0">▤</span><span className="truncate">{a.name}</span></div>}
-                <button type="button" className="absolute -top-1.5 -right-1.5 w-4 h-4 flex items-center justify-center bg-[var(--term-bg)] border border-[var(--term-border)] text-[10px] leading-none opacity-0 group-hover:opacity-100 hover:text-[var(--term-err)]"
-                  title={t('term.session.attachRemove')} onClick={() => removeAttachment(a.path)}>×</button>
-              </div>
+              <span key={a.path} className="whitespace-nowrap" title={a.path}>
+                <button type="button" className="p-0 hover:underline" onClick={() => (a.kind === 'image' ? openLightbox(api.rawUrl(a.path), a.name) : undefined)}
+                  title={a.kind === 'image' ? t('term.session.imagePreview') : a.path}>
+                  <span className="term-accent">[{a.kind === 'image' ? t('term.plan.image') : t('term.plan.file')}]</span> {a.name}
+                </button>
+                <button type="button" className="p-0 ml-1 term-dim hover:text-[var(--term-err)]" title={t('term.session.attachRemove')} onClick={() => removeAttachment(a.path)}>x</button>
+              </span>
             ))}
           </div>
         )}
-        {uploadError && <div role="alert" className="term-err pl-4">{uploadError}</div>}
-        <div className="relative flex items-start gap-2">
-          {popups}
-          <span className="term-ok select-none">›</span>
+        {uploadError && <div role="alert" className="term-err">{uploadError}</div>}
+        <div className="relative flex items-start gap-1">
+          {mention && fileHits.length > 0 && termPopup(fileHits.map((h, i) => ({ key: h.path, text: h.isDir ? `${h.rel}/` : h.rel, on: i === fileIdx, enter: () => setFileIdx(i), pick: () => pickMention(h) })), t('composer.mentionHint'))}
+          {cmdHits.length > 0 && termPopup(cmdHits.map((c, i) => ({ key: c, text: c, on: i === cmdIdx, enter: () => setCmdIdx(i), pick: () => setText(c + ' ') })), t('composer.cmdHint'))}
+          <span className="term-ok select-none">&gt;</span>
           <textarea {...taProps} placeholder={placeholder ?? (disabled ? t('composer.startFirst') : running ? t('composer.queueHint') : t('composer.placeholder'))}
             className="term-input flex-1 min-w-0 resize-none p-0" rows={1} />
         </div>
-        <div className="flex items-center gap-3 pl-4 mt-0.5 term-dim text-[0.85em] whitespace-nowrap overflow-hidden">
-          <select value={mode} onChange={(e) => onMode(e.target.value as PermissionModeId)} disabled={disabled} title={modeHint}
-            className="term-input term-dim bg-transparent border border-[var(--term-border)] rounded-none px-1 min-w-0 shrink hover:text-[var(--term-accent)]">
-            {modes.map((m) => <option key={m.id} value={m.id}>{t(m.key)}</option>)}
-          </select>
+        <div className="flex items-center gap-2 term-dim whitespace-nowrap overflow-hidden">
+          <button type="button" className="p-0 hover:text-[var(--term-accent)] disabled:opacity-40" disabled={disabled} onClick={nextMode} title={modeHint}>[{t(MODE_IDS.find((m) => m.id === mode)?.key ?? 'composer.mode.default')}]</button>
           <label className="shrink-0 cursor-pointer hover:text-[var(--term-accent)]">
-            {t('composer.attach')}
+            [{t('composer.attach')}]
             <input type="file" multiple className="hidden" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
           </label>
-          <button type="button" className="shrink-0 hover:text-[var(--term-accent)] disabled:opacity-40" disabled={disabled} onClick={() => setDrawOpen(true)} title={t('composer.drawHint')}>{t('composer.draw')}</button>
-          <button type="button" className="shrink-0 hover:text-[var(--term-accent)] disabled:opacity-40" disabled={disabled} onClick={() => setFormOpen(true)} title={t('composer.formHint')}>{t('composer.form')}</button>
+          <button type="button" className="p-0 shrink-0 hover:text-[var(--term-accent)] disabled:opacity-40" disabled={disabled} onClick={() => setDrawOpen(true)} title={t('composer.drawHint')}>[{t('composer.draw')}]</button>
+          <button type="button" className="p-0 shrink-0 hover:text-[var(--term-accent)] disabled:opacity-40" disabled={disabled} onClick={() => setFormOpen(true)} title={t('composer.formHint')}>[{t('composer.form')}]</button>
           {uploading && <span className="shrink-0">{t('composer.uploading')}</span>}
-          {tasks && <TaskChips tasks={tasks} rootLabel={taskRootLabel ?? (agent === 'codex' ? 'Codex' : 'Claude')} rootSub={taskRootSub} onShowCard={onShowTaskCard} onStopTask={onStopTask} />}
           <span className="flex-1" />
-          {running && <button type="button" className="shrink-0 term-err hover:underline" onClick={onStop}>{t('composer.stop')}</button>}
+          {running && <button type="button" className="p-0 shrink-0 term-err hover:underline" onClick={onStop}>[{t('term.session.stop')}]</button>}
         </div>
         {dialogs}
       </div>

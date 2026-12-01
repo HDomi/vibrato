@@ -2,6 +2,10 @@
 export const STRINGS: Record<'en' | 'ko', Record<string, string>> = {
   en: {
     'common.revealInFinder': 'Show in Explorer',
+    'term.files.binary': 'Binary file ({size}). Ctrl+O opens it in Explorer.',
+    'term.files.k.reveal': 'Explorer',
+    'term.files.k.trash': 'Recycle Bin',
+    'term.files.trashConfirm': 'Move {n} item(s) to the Recycle Bin?',
     'files.moveToTrash': 'Move to Recycle Bin',
     'settings.keepAwake': 'Keep the PC awake while an agent is working or a terminal is busy',
     'usage.scheduleCount': '{n} enabled schedules on this PC',
@@ -25,6 +29,8 @@ export const STRINGS: Record<'en' | 'ko', Record<string, string>> = {
   },
   ko: {
     'common.revealInFinder': '탐색기에서 보기',
+    'term.files.binary': '바이너리 파일 ({size}). Ctrl+O 로 탐색기에서 엽니다.',
+    'term.files.k.reveal': '탐색기',
     'settings.keepAwake': '에이전트가 일하거나 터미널이 바쁠 때 PC 절전 방지',
     'usage.scheduleCount': '이 PC 의 켜진 스케줄 {n}개',
     'remote.noHosts': '아직 호스트가 없습니다. 원격 접속을 허용한 컴퓨터의 주소를 추가하세요.',

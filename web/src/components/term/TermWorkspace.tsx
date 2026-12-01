@@ -16,14 +16,16 @@ import {
   sanitizeLayout, spiralRects, swapPanes, toggleZoom, type Dir, type Pane, type Preset, type TermLayout,
 } from '../../lib/term/layout';
 import { sessionRows, type SessionRow } from '../../lib/term/rows';
-import { baseName } from '../../lib/paths';
+import { baseName, parentDir } from '../../lib/paths';
 import { hasView } from '../../platform';
 import { keyLabel } from '../../platform/strings';
 import { toast } from '../Toast';
 import {
-  BacklogBody, CmdLine, disposePane, ownsShell, FilesBody, GitBody, HelpBody, LsBody, paneLabel, PresetsBody, progress, PromptBody, PsBody, RunBody,
+  CmdLine, disposePane, ownsShell, HelpBody, LsBody, paneLabel, PresetsBody, progress, PromptBody, PsBody,
   SchedBody, SearchBody, SessionBody, SessionsBody, ShellBody, statusMark, type BodyProps, type Sessions, type TermEnv,
 } from './TermPanes';
+import { TextFilesBody } from './TermFiles';
+import { TextBacklogBody, TextGitBody, TextRunBody } from './TermTools';
 
 export const THEMES = ['default', 'green', 'amber', 'mono'];
 
@@ -46,8 +48,8 @@ interface Props {
 }
 
 const BODIES: Record<Pane['kind'], (p: BodyProps) => ReactNode> = {
-  prompt: PromptBody, help: HelpBody, sessions: SessionsBody, session: SessionBody, tm: ShellBody, fm: FilesBody, git: GitBody,
-  run: RunBody, bl: BacklogBody, ps: PsBody, ls: LsBody, presets: PresetsBody, search: SearchBody, sched: SchedBody,
+  prompt: PromptBody, help: HelpBody, sessions: SessionsBody, session: SessionBody, tm: ShellBody, fm: TextFilesBody, git: TextGitBody,
+  run: TextRunBody, bl: TextBacklogBody, ps: PsBody, ls: LsBody, presets: PresetsBody, search: SearchBody, sched: SchedBody,
 };
 
 /** Panes that keep the keyboard in their own content (a shell, the file list) instead of the command line. */
@@ -467,6 +469,23 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
     return () => window.removeEventListener('vibe:run-in-terminal', h, { capture: true });
   }, [active, setLayout]);
 
+  // "Open this file" (a plan's created files, attachments): the chat view shows it in the right panel, which is off
+  // screen here, so it opens in a file window of its own (capture: before App's listener).
+  useEffect(() => {
+    if (!active) return;
+    const h = (e: Event) => {
+      const path = (e as CustomEvent<{ path?: string }>).detail?.path;
+      const cur = stateRef.current;
+      if (!path || !cur) return;
+      e.stopImmediatePropagation();
+      const next = addPane(cur.layout, { kind: 'fm', target: { project: parentDir(path) || path }, arg: path });
+      if (next) setLayout(() => next);
+      else if (cur.layout.focus) replace(cur.layout.focus, { kind: 'fm', target: { project: parentDir(path) || path }, arg: path });
+    };
+    window.addEventListener('vibe:open-file', h, { capture: true });
+    return () => window.removeEventListener('vibe:open-file', h, { capture: true });
+  }, [active, setLayout, replace]);
+
   // File panes report what "Attach" picked; "> n" sends it.
   useEffect(() => {
     const h = (e: Event) => {
@@ -483,7 +502,7 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
   const zoom = layout.zoom;
 
   return (
-    <div className="term-root flex-1 min-w-0 flex flex-col px-3 pb-2" data-theme={state.theme} style={{ ['--term-font' as string]: `${state.fontSize}px` }}>
+    <div className="term-root flex-1 min-w-0 flex flex-col px-1 pb-1" data-theme={state.theme} style={{ ['--term-font' as string]: `${state.fontSize}px` }}>
       <div className="flex-1 min-h-0 relative">
         {layout.panes.map((p, i) => {
           const r = zoom ? (zoom === p.id ? { x: 0, y: 0, w: 1, h: 1 } : rects[i]) : rects[i];
@@ -512,17 +531,17 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
                 <span className={p.id === focusId ? 'term-accent' : 'term-dim'}>[{i + 1}]</span>
                 <span className="min-w-0 flex-1 truncate">{paneLabel(p, env)}</span>
                 {s && <span className={statusMark(s).cls}>{statusMark(s).mark} {progress(s)}</span>}
-                <span className="flex items-center gap-1 term-dim">
+                <span className="flex items-center gap-1.5 term-dim">
                   {p.kind === 'session' && !p.target.host && (
-                    <button type="button" className="px-1 hover:text-[var(--term-accent)]" title={t('term.pane.shell', { key: keyLabel('⌘J') })}
-                      onClick={(e) => { e.stopPropagation(); focus(p.id); window.dispatchEvent(new CustomEvent('term:shell', { detail: p.id })); }}>&gt;_</button>
+                    <button type="button" className="p-0 hover:text-[var(--term-accent)]" title={t('term.pane.shell', { key: keyLabel('⌘J') })}
+                      onClick={(e) => { e.stopPropagation(); focus(p.id); window.dispatchEvent(new CustomEvent('term:shell', { detail: p.id })); }}>[sh]</button>
                   )}
-                  <button type="button" className="px-1 hover:text-[var(--term-accent)] disabled:opacity-30" title={t('term.pane.main')} disabled={i === 0}
-                    onClick={(e) => { e.stopPropagation(); setLayout((l) => promotePane(l, p.id)); }}>◧</button>
-                  <button type="button" className="px-1 hover:text-[var(--term-accent)]" title={t(zoom === p.id ? 'term.pane.unzoom' : 'term.pane.zoom')}
-                    onClick={(e) => { e.stopPropagation(); setLayout((l) => toggleZoom(l, p.id)); }}>{zoom === p.id ? '⤡' : '⤢'}</button>
-                  <button type="button" className="px-1 hover:text-[var(--term-err)]" title={t('term.pane.close')}
-                    onClick={(e) => { e.stopPropagation(); setLayout((l) => closePane(l, p.id)); }}>×</button>
+                  <button type="button" className="p-0 hover:text-[var(--term-accent)] disabled:opacity-30" title={t('term.pane.main')} disabled={i === 0}
+                    onClick={(e) => { e.stopPropagation(); setLayout((l) => promotePane(l, p.id)); }}>[main]</button>
+                  <button type="button" className="p-0 hover:text-[var(--term-accent)]" title={t(zoom === p.id ? 'term.pane.unzoom' : 'term.pane.zoom')}
+                    onClick={(e) => { e.stopPropagation(); setLayout((l) => toggleZoom(l, p.id)); }}>{zoom === p.id ? '[unzoom]' : '[zoom]'}</button>
+                  <button type="button" className="p-0 hover:text-[var(--term-err)]" title={t('term.pane.close')}
+                    onClick={(e) => { e.stopPropagation(); setLayout((l) => closePane(l, p.id)); }}>[x]</button>
                 </span>
               </header>
               <Body pane={p} env={env} focused={active && p.id === focusId} focusTick={ticks[p.id] ?? 0} cmd={cmd} />
@@ -548,7 +567,7 @@ function rectStyle(r: { x: number; y: number; w: number; h: number }): React.CSS
 function StatusLine({ layout, env, usage, remote }: { layout: TermLayout; env: TermEnv; usage: ReturnType<typeof useUsage>['usage']; remote: string | null }) {
   const left = (w: { usedPct: number } | null | undefined) => (w ? `${Math.max(0, Math.round(100 - w.usedPct))}%` : '—');
   return (
-    <div className="shrink-0 h-6 mt-1 flex items-center gap-3 whitespace-nowrap overflow-hidden term-dim">
+    <div className="shrink-0 h-5 px-1 flex items-center gap-3 whitespace-nowrap overflow-hidden term-dim">
       {layout.panes.map((p, i) => {
         const s = p.kind === 'session' && !p.target.host && p.target.sessionId ? env.S.sessions[p.target.sessionId] : undefined;
         const st = s ? statusMark(s) : null;

@@ -19,15 +19,9 @@ import { ago, fit, sessionRows, type SessionRow } from '../../lib/term/rows';
 import { hasView } from '../../platform';
 import type { useSessions } from '../../lib/useSessions';
 import type { useBacklogs } from '../../lib/backlog';
-import { EMPTY_BACKLOG } from '../../lib/backlog';
-import PlanView from '../PlanView';
-import { SubagentProvider, type SubagentControls } from '../Subagents';
-import FileList from '../FileList';
-import Preview from '../Preview';
-import GitPanel from '../GitPanel';
-import RunPanel from '../RunPanel';
-import BacklogPanel from '../BacklogPanel';
+import TermPlan from './TermPlan';
 import { termHelpGroups } from './TermHelp';
+import { KeyText } from './text';
 
 export type Sessions = ReturnType<typeof useSessions>;
 
@@ -68,10 +62,11 @@ export function progress(s: ChatSession): string {
 }
 
 export function statusMark(s: ChatSession): { mark: string; cls: string; label: string } {
-  if (pendingRequests(s)) return { mark: '⏸', cls: 'term-warn', label: t('term.status.waiting') };
-  if (isWorking(s)) return { mark: '●', cls: 'term-warn', label: t('term.status.running') };
-  if (s.status === 'closed') return { mark: '○', cls: 'term-dim', label: t('term.status.closed') };
-  return { mark: '●', cls: 'term-ok', label: t('term.status.idle') };
+  // Plain ASCII, like a CLI's status column: ? waiting for you, * working, - idle, x closed.
+  if (pendingRequests(s)) return { mark: '?', cls: 'term-warn', label: t('term.status.waiting') };
+  if (isWorking(s)) return { mark: '*', cls: 'term-warn', label: t('term.status.running') };
+  if (s.status === 'closed') return { mark: 'x', cls: 'term-dim', label: t('term.status.closed') };
+  return { mark: '-', cls: 'term-ok', label: t('term.status.idle') };
 }
 
 // ---- command line ----
@@ -146,7 +141,7 @@ export function CmdLine({ paneId, mode, history, ctx, focusTick, placeholder, in
 interface ListRow { key: string; cells: ReactNode; onOpen: () => void; onKey?: (k: string) => boolean }
 
 /** Arrow-key list driven from the command line: ↑↓ move while the line is empty, Enter opens, "2⏎" opens row 2. */
-function useList(rows: ListRow[], env: TermEnv, paneId: string) {
+export function useList(rows: ListRow[], env: TermEnv, paneId: string) {
   const [sel, setSel] = useState(0);
   const cur = Math.min(sel, Math.max(0, rows.length - 1));
   const ref = useRef(rows);
@@ -192,7 +187,7 @@ export function HelpBody({ cmd }: BodyProps) {
         {termHelpGroups().map((g) => (
           <div key={g.title} className="mb-2">
             <div className="term-dim">{g.title}</div>
-            {g.rows.map(([a, b]) => <div key={a} className="flex gap-3"><span className="shrink-0 w-[46%] truncate">{a}</span><span className="term-dim min-w-0 truncate">{b}</span></div>)}
+            {g.rows.map(([a, b]) => <div key={a} className="flex gap-3 py-px"><span className="shrink-0 w-[46%] truncate">{g.commands ? <span className="term-accent">{a}</span> : <KeyText text={a} />}</span><span className="term-dim min-w-0 truncate">{b}</span></div>)}
           </div>
         ))}
       </div>
@@ -240,7 +235,7 @@ export function SessionsBody({ pane, env, cmd }: BodyProps) {
   const rows = sessionRows(live, past ?? [], (s) => (host ? s.title ?? '' : displayTitle(s as ChatSession, 80) ?? t('common.new')) || t('common.new'));
   const list = useList(rows.map((r) => {
     const s = r.live && !host ? env.S.sessions[r.live] : undefined;
-    const st = s ? statusMark(s) : r.live ? { mark: '●', cls: 'term-ok', label: '' } : { mark: ' ', cls: 'term-dim', label: '' };
+    const st = s ? statusMark(s) : r.live ? { mark: '-', cls: 'term-ok', label: '' } : { mark: ' ', cls: 'term-dim', label: '' };
     return {
       key: r.key,
       onOpen: () => env.openRow(pane.id, project, r, host),
@@ -301,11 +296,6 @@ export function SessionBody({ pane, env, cmd, focusTick }: BodyProps) {
     mode: (m: PermissionModeId) => { if (!s) return; if (b) void b.call('mode', { sessionId: s.id, mode: m }).catch(fail); else env.S.setMode(s.id, m); },
     model: (m: string | null) => { if (!s) return; if (b) void b.call('model', { sessionId: s.id, model: m }).catch(fail); else env.S.setModel(s.id, m); },
   };
-  const subagents = useMemo<SubagentControls>(() => ({
-    tasks: s?.tasks, cwd: s?.cwd ?? '', agentSessionId: s?.agent === 'claude' ? s?.agentSessionId : undefined,
-    stop: s && !host && s.agent === 'claude' ? (taskId: string) => env.S.stopTask(s.id, taskId) : undefined,
-    background: s && !host && s.agent === 'claude' ? (toolUseId: string) => env.S.backgroundTask(s.id, toolUseId) : undefined,
-  }), [s?.tasks, s?.cwd, s?.agentSessionId, s?.agent, s?.id, host]); // eslint-disable-line react-hooks/exhaustive-deps
   const toList = () => env.replace(pane.id, { kind: pane.target.project ? 'sessions' : 'prompt', target: { project: pane.target.project, host } });
   if (!s) {
     return (
@@ -398,10 +388,10 @@ export function SessionBody({ pane, env, cmd, focusTick }: BodyProps) {
   return (
     <>
       <div ref={planBox} className="flex-1 min-h-0 overflow-hidden flex flex-col">
-        <SubagentProvider value={subagents}>
-          <PlanView items={s.items} cwd={s.cwd} activity={sessionActivity(s)} running={running} tasks={s.tasks} remote={!!host}
-            onJump={() => {}} onApprove={act.approve} onAnswer={act.answer} footer={footer} />
-        </SubagentProvider>
+        <div className="flex-1 min-h-0 relative">
+          <TermPlan items={s.items} cwd={s.cwd} activity={sessionActivity(s)} running={running} tasks={s.tasks} remote={!!host}
+            onApprove={act.approve} onAnswer={act.answer} footer={footer} />
+        </div>
       </div>
       {shellOpen && shellTab && (
         <div ref={drawer} className="shrink-0 relative border-t border-[var(--term-border)]" style={{ height: `${split * 100}%` }} data-term-shell="">
@@ -489,69 +479,6 @@ export function ownsShell(p: Pane): boolean { return (p.kind === 'tm' || p.kind 
 /** Stops the pane's shell when the pane goes away for good (closed or turned into something else). */
 export function disposePane(p: Pane) {
   if (ownsShell(p)) closeTerminal(Number(p.arg));
-}
-
-/** The project's files; Enter on a file previews it in place, Esc goes back. */
-export const FilesBody = memo(function FilesBody({ pane, env, focused, cmd }: BodyProps) {
-  const root = pane.target.project ?? '~';
-  const [dir, setDir] = useState(pane.arg || root);
-  const [listing, setListing] = useState<Listing | null>(null);
-  const [error, setError] = useState<{ code: string; message: string } | null>(null);
-  const [tick, setTick] = useState(0);
-  const [preview, setPreview] = useState<Entry | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let alive = true;
-    api.list(dir).then((l) => { if (alive) { setListing(l); setError(null); } }).catch((e: Error & { code?: string }) => { if (alive) setError({ code: e.code ?? 'ERR', message: e.message }); });
-    return () => { alive = false; };
-  }, [dir, tick]);
-  useEffect(() => { if (dir !== pane.arg) env.replace(pane.id, { arg: dir }); }, [dir]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (focused && !preview) box.current?.querySelector<HTMLElement>('[data-own-find]')?.focus(); }, [focused, preview]);
-  return (
-    <>
-      <div ref={box} className="flex-1 min-h-0 relative" onKeyDownCapture={(e) => { if (preview && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setPreview(null); } }}>
-        <div className={`absolute inset-0 ${preview ? 'invisible' : ''}`}>
-          <FileList listing={listing} error={error} isFavorite={env.favorites.some((f) => f.path === listing?.path)}
-            onNavigate={(p) => setDir(p)} onPreview={(e) => setPreview(e)} onToggleFavorite={() => {}} onRefresh={() => setTick((n) => n + 1)}
-            onAttach={(entries) => window.dispatchEvent(new CustomEvent('term:pick', { detail: { paneId: pane.id, entries: entries.filter((x) => !x.isDir) } }))} />
-        </div>
-        {preview && <div className="absolute inset-0" tabIndex={-1} ref={(el) => el?.focus()}><Preview entry={preview} /></div>}
-      </div>
-      {cmd({ mode: 'cmd', onSubmit: () => {}, onEscape: () => setPreview(null) })}
-    </>
-  );
-});
-
-export function GitBody({ pane, cmd }: BodyProps) {
-  return (
-    <>
-      <div className="flex-1 min-h-0 relative"><div className="absolute inset-0"><GitPanel cwd={pane.target.project ?? null} visible /></div></div>
-      {cmd({ mode: 'cmd', onSubmit: () => {} })}
-    </>
-  );
-}
-
-export function RunBody({ pane, cmd }: BodyProps) {
-  return (
-    <>
-      <div className="flex-1 min-h-0 relative"><div className="absolute inset-0"><RunPanel cwd={pane.target.project ?? null} visible /></div></div>
-      {cmd({ mode: 'cmd', onSubmit: () => {} })}
-    </>
-  );
-}
-
-export function BacklogBody({ pane, env, cmd }: BodyProps) {
-  const project = pane.target.project ?? '';
-  const backlog = env.B.backlogs[project] ?? EMPTY_BACKLOG;
-  return (
-    <>
-      <div className="flex-1 min-h-0 overflow-y-auto p-2">
-        <BacklogPanel backlog={backlog} onChange={(fn) => env.B.update(project, fn)} compact
-          onFocusSession={(id) => env.replace(pane.id, { kind: 'session', target: { project, sessionId: env.S.replaced[id] ?? id } })} />
-      </div>
-      {cmd({ mode: 'cmd', onSubmit: () => {} })}
-    </>
-  );
 }
 
 /** Every open session: Enter shows it here, y / n answer its approval on the spot. */
@@ -657,7 +584,7 @@ export function SchedBody({ pane, env, cmd }: BodyProps) {
   const list = useList((snap?.schedules ?? []).map((s) => ({
     key: s.id,
     onOpen: () => { if (window.confirm(t('term.sched.confirm', { name: s.name }))) api.scheduleRunNow(s.id).then((x) => { setSnap(x); env.note(pane.id, t('term.sched.started', { name: s.name })); }).catch((e: Error) => env.note(pane.id, e.message, 'error')); },
-    cells: (<><span className={`${s.enabled ? 'term-ok' : 'term-dim'} w-3 shrink-0`}>{s.enabled ? '●' : '○'}</span><span className="w-40 shrink-0 truncate">{s.name}</span><span className="term-accent w-28 shrink-0 truncate">{s.cron}</span><span className="term-dim min-w-0 truncate">{env.projectName(s.cwd)} · {s.agent}</span></>),
+    cells: (<><span className={`${s.enabled ? 'term-ok' : 'term-dim'} w-5 shrink-0`}>{s.enabled ? 'on' : '--'}</span><span className="w-40 shrink-0 truncate">{s.name}</span><span className="term-accent w-28 shrink-0 truncate">{s.cron}</span><span className="term-dim min-w-0 truncate">{env.projectName(s.cwd)} · {s.agent}</span></>),
   })), env, pane.id);
   if (!hasView('schedule')) return (<><div className="flex-1 px-3 py-2 term-dim">{t('term.sched.unavailable')}</div>{cmd({ mode: 'cmd', onSubmit: () => {} })}</>);
   return (

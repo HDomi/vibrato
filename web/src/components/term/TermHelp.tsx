@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { t, useLang } from '../../lib/i18n';
 import { keyLabel } from '../../platform/strings';
+import { KeyText } from './text';
 
 /** Shortcut and command reference of the terminal mode, in groups (the header's "?" and the `help` window). */
-export function termHelpGroups(): { title: string; rows: [string, string][] }[] {
+export function termHelpGroups(): { title: string; rows: [string, string][]; commands?: boolean }[] {
   const k = (s: string) => keyLabel(s);
   return [
     {
@@ -44,6 +45,7 @@ export function termHelpGroups(): { title: string; rows: [string, string][] }[] 
     },
     {
       title: t('term.help.group.commands'),
+      commands: true,
       rows: [
         ['fr · fr 2 · fr last', t('term.help.open')],
         ['fr new [cx|cl] [-w] [msg]', t('term.help.new')],
@@ -80,7 +82,7 @@ export default function TermHelpPopover({ onClose, anchor }: { onClose: () => vo
             <div className="grid grid-cols-[max-content_1fr] gap-x-3">
               {g.rows.map(([a, b]) => (
                 <div key={a} className="contents">
-                  <span className="whitespace-nowrap">{a}</span>
+                  <span className="whitespace-nowrap">{g.commands ? <span className="term-accent">{a}</span> : <KeyText text={a} />}</span>
                   <span className="term-dim min-w-0">{b}</span>
                 </div>
               ))}
