@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import type { TaskInfo } from '../lib/agent';
 import type { ChatItem } from '../lib/chatStore';
@@ -40,6 +40,8 @@ interface Props {
   remote?: boolean;
   /** Scroll to this turn's card once (from a checklist in the chat view). */
   focusTurn?: string | null;
+  /** Shown right under the last turn, inside the scroll (terminal mode: the line that talks to the session). */
+  footer?: ReactNode;
 }
 
 /** "12s", "3m 4s", "1h 2m 3s". */
@@ -463,7 +465,7 @@ function SessionSummary({ turns }: { turns: PlanTurn[] }) {
 }
 
 /** The session as a checklist per turn: each plan step with what was done for it. */
-function PlanView({ items, cwd, running, tasks, activity, onJump, onApprove, onAnswer, focusTurn, remote = false }: Props) {
+function PlanView({ items, cwd, running, tasks, activity, onJump, onApprove, onAnswer, focusTurn, remote = false, footer }: Props) {
   useLang();
   // Unchanged turns keep their objects from the last build, so their (memoized) cards skip re-rendering.
   const lastPlan = useRef<{ items: ChatItem[]; turns: PlanTurn[] } | null>(null);
@@ -534,6 +536,7 @@ function PlanView({ items, cwd, running, tasks, activity, onJump, onApprove, onA
             const own = turnTasks.get(turn.id);
             return <TurnCard key={turn.id} turn={turn} cwd={cwd} live={live} tasks={own} allTasks={live || own ? tasks : undefined} activity={live ? activity : null} now={live ? now : 0} {...stable} />;
           })}
+          {footer}
         </div>
       </div>
       {!atBottom && (

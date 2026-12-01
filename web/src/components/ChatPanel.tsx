@@ -115,14 +115,14 @@ export function ModelSelect({ agent, value, onChange, compact }: { agent: AgentI
 }
 
 /** In-app /model picker; the list is the one the header select shows. */
-function ModelChoiceDialog({ value, onPick, onClose }: { value: string | null; onPick: (m: string | null) => void; onClose: () => void }) {
+export function ModelChoiceDialog({ value, onPick, onClose }: { value: string | null; onPick: (m: string | null) => void; onClose: () => void }) {
   const models = useModels('claude');
   const choices = models.length ? [{ value: '', label: t('chat.defaultModel'), current: !value }, ...models.map((m) => ({ value: m.id, label: m.name + (m.isDefault ? t('chat.defaultSuffix') : ''), description: m.description, current: value === m.id }))] : [];
   return <ChoiceDialog title={t('slash.modelTitle')} choices={choices} onPick={(v) => { onPick(v || null); onClose(); }} onClose={onClose} />;
 }
 
 /** Open the terminal CLI straight into a built-in command in the right-hand terminal tab; false when no window can show it. */
-function runInTerminal(cwd: string, command: string): boolean {
+export function runInTerminal(cwd: string, command: string): boolean {
   const detail = { cwd, cmd: claudeShellLine(command), title: `claude ${command}`, handled: false };
   window.dispatchEvent(new CustomEvent('vibe:run-in-terminal', { detail }));
   return detail.handled;

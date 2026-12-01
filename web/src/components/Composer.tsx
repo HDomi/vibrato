@@ -39,6 +39,15 @@ interface Props {
   taskRootSub?: string;
   onShowTaskCard?: (toolUseId: string) => void;
   onStopTask?: (taskId: string) => void;
+  /** 'term': terminal mode's line under a session's plan (the same features, drawn as plain text). */
+  variant?: 'glass' | 'term';
+  /** Terminal mode: bumped to move the keyboard here. */
+  focusTick?: number;
+  /** Terminal mode: keys the pane handles first (approvals, scrolling, Esc); true when used. Popups still come first. */
+  onKeyFirst?: (e: React.KeyboardEvent<HTMLTextAreaElement>, text: string) => boolean;
+  placeholder?: string;
+  /** Files cannot go with a message (remote session): adding one shows this instead. */
+  noAttach?: string;
 }
 
 export interface BackgroundSession { id: string; name: string; state: 'running' | 'waiting' }
@@ -53,7 +62,8 @@ const MODE_IDS: { id: PermissionModeId; key: string }[] = [
 ];
 
 
-export default function Composer({ cwd, agent, disabled, running, mode, commands = [], onSend, onStop, onMode, pendingAttachments, onConsumeAttachments, background = [], onFocusSession, draftKey, tasks, taskRootLabel, taskRootSub, onShowTaskCard, onStopTask }: Props) {
+export default function Composer({ cwd, agent, disabled, running, mode, commands = [], onSend, onStop, onMode, pendingAttachments, onConsumeAttachments, background = [], onFocusSession, draftKey, tasks, taskRootLabel, taskRootSub, onShowTaskCard, onStopTask, variant = 'glass', focusTick, onKeyFirst, placeholder, noAttach }: Props) {
+  const term = variant === 'term';
   useLang();
   const storageKey = draftKey ? draftStorageKey(draftKey) : null;
   const [draft] = useState(() => readDraft(storageKey));
@@ -115,13 +125,16 @@ export default function Composer({ cwd, agent, disabled, running, mode, commands
     el.style.height = '0px';
     el.style.height = Math.min(240, el.scrollHeight) + 'px';
   }, [text]);
+  useEffect(() => { if (focusTick) ta.current?.focus(); }, [focusTick]);
 
   const viewActive = useViewActiveRef();
+  // Terminal mode has a line per pane: the app-wide focus / insert events stay with the chat view's composer.
   useEffect(() => {
+    if (term) return;
     const focus = () => { if (viewActive.current) ta.current?.focus(); };
     window.addEventListener('vibe:focus-composer', focus);
     return () => window.removeEventListener('vibe:focus-composer', focus);
-  }, []);
+  }, [term]);
 
   useEffect(() => {
     if (!pendingAttachments?.length) return;
@@ -132,12 +145,13 @@ export default function Composer({ cwd, agent, disabled, running, mode, commands
 
   const addFiles = useCallback(async (files: File[]) => {
     if (!files.length) return;
+    if (noAttach) { setUploadError(noAttach); return; }
     setUploading(true);
     const r = await resolveFiles(files);
     setUploading(false);
     setUploadError(r.error);
     setAttachments((a) => mergeAttachments(a, r.attachments));
-  }, []);
+  }, [noAttach]);
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault(); setDragging(false);
@@ -169,6 +183,7 @@ export default function Composer({ cwd, agent, disabled, running, mode, commands
 
   // Text pushed from elsewhere (terminal "→ Chat"): insert it and tell the sender someone took it.
   useEffect(() => {
+    if (term) return;
     const h = (ev: Event) => {
       const d = (ev as CustomEvent<{ text: string; handled: boolean }>).detail;
       if (!d?.text || d.handled || disabled || !viewActive.current) return;
@@ -177,7 +192,7 @@ export default function Composer({ cwd, agent, disabled, running, mode, commands
     };
     window.addEventListener('vibe:insert-composer', h);
     return () => window.removeEventListener('vibe:insert-composer', h);
-  }, [insertText, disabled]);
+  }, [insertText, disabled, term]);
 
   const submit = () => {
     const body = text.trim();
@@ -200,11 +215,107 @@ export default function Composer({ cwd, agent, disabled, running, mode, commands
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && cmdHits[cmdIdx] !== text)) { e.preventDefault(); setText(cmdHits[cmdIdx] + ' '); return; }
       if (e.key === 'Escape') { setText(text + ' '); return; }
     }
+    if (onKeyFirst?.(e, text)) { e.preventDefault(); return; }
+    if (term && e.key === 'Backspace' && !text && attachments.length) { e.preventDefault(); setAttachments((a) => a.slice(0, -1)); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
   };
 
   const modes = MODE_IDS.filter((m) => m.id !== 'auto' || agent === 'claude');
   const modeHint = t(`${MODE_IDS.find((m) => m.id === mode)?.key ?? 'composer.mode.default'}.hint`);
+
+  const taProps = {
+    ref: ta, value: text, onPaste, disabled, onKeyDown, 'data-composer-session': draftKey,
+    onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => { setText(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); },
+    onSelect: (e: React.SyntheticEvent<HTMLTextAreaElement>) => setCaret(e.currentTarget.selectionStart ?? 0),
+    onClick: (e: React.MouseEvent<HTMLTextAreaElement>) => setCaret(e.currentTarget.selectionStart ?? 0),
+    onKeyUp: (e: React.KeyboardEvent<HTMLTextAreaElement>) => setCaret(e.currentTarget.selectionStart ?? 0),
+  };
+  const popups = (
+    <>
+      {mention && fileHits.length > 0 && (
+        <div className="absolute bottom-full left-2 mb-1 w-[480px] max-w-[95%] glass-pop pop-in rounded-xl py-1 text-[13px] z-10">
+          {fileHits.map((h, i) => (
+            <div key={h.path} onMouseEnter={() => setFileIdx(i)} onMouseDown={(e) => { e.preventDefault(); pickMention(h); }}
+              className={`px-3 py-1 flex items-center gap-2 cursor-pointer ${i === fileIdx ? 'bg-blue-500/20 text-white' : 'text-zinc-300'}`}>
+              <FileIcon name={h.rel.split('/').pop() ?? h.rel} isDir={h.isDir} className="w-3.5 h-3.5" />
+              <span className="font-mono truncate">{h.rel}</span>
+            </div>
+          ))}
+          <div className="px-3 pt-1 text-[10px] text-zinc-600">{t('composer.mentionHint')}</div>
+        </div>
+      )}
+      {cmdHits.length > 0 && (
+        <div className="absolute bottom-full left-2 mb-1 w-90 max-w-[90%] glass-pop pop-in rounded-xl py-1 text-[13px] z-10">
+          {cmdHits.map((c, i) => (
+            <div key={c} onMouseEnter={() => setCmdIdx(i)} onMouseDown={(e) => { e.preventDefault(); setText(c + ' '); }}
+              className={`px-3 py-1 font-mono cursor-pointer ${i === cmdIdx ? 'bg-blue-500/20 text-white' : 'text-zinc-300'}`}>{c}</div>
+          ))}
+          <div className="px-3 pt-1 text-[10px] text-zinc-600">{t('composer.cmdHint')}</div>
+        </div>
+      )}
+    </>
+  );
+  const dialogs = (
+    <>
+      {drawOpen && <DrawDialog onClose={() => setDrawOpen(false)} onInsert={async (file) => {
+        // Saved in <config>/tmp (Settings > Temp files clears it), then attached like any picture; sending carries it.
+        const att = await api.tmpImage(file);
+        setAttachments((a) => mergeAttachments(a, [att]));
+      }} />}
+      {formOpen && (
+        <PromptFormDialog cwd={cwd ?? null} agent={agent} draftKey={draftKey} running={!!running} onClose={() => setFormOpen(false)}
+          onSend={(body, atts) => onSend(body, atts)} onInsert={insertText}
+          onEditTypes={() => { setFormOpen(false); window.dispatchEvent(new CustomEvent('vibe:open-settings', { detail: { section: 'formTypes' } })); }} />
+      )}
+    </>
+  );
+  const removeAttachment = (path: string) => setAttachments((l) => l.filter((x) => x.path !== path));
+
+  if (term) {
+    return (
+      <div className={`px-1 pb-2 ${dragging ? 'term-sel' : ''}`} data-term-composer=""
+        onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); }} onDragLeave={() => setDragging(false)}
+        onDrop={(e) => { e.stopPropagation(); onDrop(e); }}>
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-1.5 pl-4">
+            {attachments.map((a) => (
+              <div key={a.path} className="relative group" title={a.path}>
+                {a.kind === 'image'
+                  ? <img src={api.rawUrl(a.path)} alt={a.name} className="h-16 w-16 object-cover border border-[var(--term-border)] cursor-zoom-in" onClick={() => openLightbox(api.rawUrl(a.path), a.name)} />
+                  : <div className="h-16 px-2 flex items-center gap-1 border border-[var(--term-border)] max-w-50"><span className="term-accent shrink-0">▤</span><span className="truncate">{a.name}</span></div>}
+                <button type="button" className="absolute -top-1.5 -right-1.5 w-4 h-4 flex items-center justify-center bg-[var(--term-bg)] border border-[var(--term-border)] text-[10px] leading-none opacity-0 group-hover:opacity-100 hover:text-[var(--term-err)]"
+                  title={t('term.session.attachRemove')} onClick={() => removeAttachment(a.path)}>×</button>
+              </div>
+            ))}
+          </div>
+        )}
+        {uploadError && <div role="alert" className="term-err pl-4">{uploadError}</div>}
+        <div className="relative flex items-start gap-2">
+          {popups}
+          <span className="term-ok select-none">›</span>
+          <textarea {...taProps} placeholder={placeholder ?? (disabled ? t('composer.startFirst') : running ? t('composer.queueHint') : t('composer.placeholder'))}
+            className="term-input flex-1 min-w-0 resize-none p-0" rows={1} />
+        </div>
+        <div className="flex items-center gap-3 pl-4 mt-0.5 term-dim text-[0.85em] whitespace-nowrap overflow-hidden">
+          <select value={mode} onChange={(e) => onMode(e.target.value as PermissionModeId)} disabled={disabled} title={modeHint}
+            className="term-input term-dim bg-transparent border border-[var(--term-border)] rounded-none px-1 min-w-0 shrink hover:text-[var(--term-accent)]">
+            {modes.map((m) => <option key={m.id} value={m.id}>{t(m.key)}</option>)}
+          </select>
+          <label className="shrink-0 cursor-pointer hover:text-[var(--term-accent)]">
+            {t('composer.attach')}
+            <input type="file" multiple className="hidden" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+          </label>
+          <button type="button" className="shrink-0 hover:text-[var(--term-accent)] disabled:opacity-40" disabled={disabled} onClick={() => setDrawOpen(true)} title={t('composer.drawHint')}>{t('composer.draw')}</button>
+          <button type="button" className="shrink-0 hover:text-[var(--term-accent)] disabled:opacity-40" disabled={disabled} onClick={() => setFormOpen(true)} title={t('composer.formHint')}>{t('composer.form')}</button>
+          {uploading && <span className="shrink-0">{t('composer.uploading')}</span>}
+          {tasks && <TaskChips tasks={tasks} rootLabel={taskRootLabel ?? (agent === 'codex' ? 'Codex' : 'Claude')} rootSub={taskRootSub} onShowCard={onShowTaskCard} onStopTask={onStopTask} />}
+          <span className="flex-1" />
+          {running && <button type="button" className="shrink-0 term-err hover:underline" onClick={onStop}>{t('composer.stop')}</button>}
+        </div>
+        {dialogs}
+      </div>
+    );
+  }
 
   return (
     <div className={`px-4 pb-4 pt-2 transition-colors ${dragging ? 'bg-blue-500/10' : ''}`}
@@ -224,31 +335,9 @@ export default function Composer({ cwd, agent, disabled, running, mode, commands
       )}
       {uploadError && <div role="alert" className="text-xs text-red-300 mb-2">{uploadError}</div>}
       <div className="relative rounded-[22px] border border-white/12 bg-black/25 shadow-[0_10px_30px_rgb(0_0_0/.3)] transition-colors duration-200 focus-within:border-white/25">
-        {mention && fileHits.length > 0 && (
-          <div className="absolute bottom-full left-2 mb-1 w-[480px] max-w-[95%] glass-pop pop-in rounded-xl py-1 text-[13px] z-10">
-            {fileHits.map((h, i) => (
-              <div key={h.path} onMouseEnter={() => setFileIdx(i)} onMouseDown={(e) => { e.preventDefault(); pickMention(h); }}
-                className={`px-3 py-1 flex items-center gap-2 cursor-pointer ${i === fileIdx ? 'bg-blue-500/20 text-white' : 'text-zinc-300'}`}>
-                <FileIcon name={h.rel.split('/').pop() ?? h.rel} isDir={h.isDir} className="w-3.5 h-3.5" />
-                <span className="font-mono truncate">{h.rel}</span>
-              </div>
-            ))}
-            <div className="px-3 pt-1 text-[10px] text-zinc-600">{t('composer.mentionHint')}</div>
-          </div>
-        )}
-        {cmdHits.length > 0 && (
-          <div className="absolute bottom-full left-2 mb-1 w-90 max-w-[90%] glass-pop pop-in rounded-xl py-1 text-[13px] z-10">
-            {cmdHits.map((c, i) => (
-              <div key={c} onMouseEnter={() => setCmdIdx(i)} onMouseDown={(e) => { e.preventDefault(); setText(c + ' '); }}
-                className={`px-3 py-1 font-mono cursor-pointer ${i === cmdIdx ? 'bg-blue-500/20 text-white' : 'text-zinc-300'}`}>{c}</div>
-            ))}
-            <div className="px-3 pt-1 text-[10px] text-zinc-600">{t('composer.cmdHint')}</div>
-          </div>
-        )}
-        <textarea ref={ta} value={text} onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }} onPaste={onPaste}
-          onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)} onClick={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)} onKeyUp={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
-          disabled={disabled} onKeyDown={onKeyDown} data-composer-session={draftKey}
-          placeholder={disabled ? t('composer.startFirst') : running ? t('composer.queueHint') : t('composer.placeholder')}
+        {popups}
+        <textarea {...taProps}
+          placeholder={placeholder ?? (disabled ? t('composer.startFirst') : running ? t('composer.queueHint') : t('composer.placeholder'))}
           className="w-full bg-transparent px-4 pt-3 pb-2 text-[14px] outline-none resize-none min-h-11" rows={1} />
         <div className="flex items-center gap-2 px-2 pb-2 whitespace-nowrap">
           <select value={mode} onChange={(e) => onMode(e.target.value as PermissionModeId)} disabled={disabled}
@@ -281,16 +370,7 @@ export default function Composer({ cwd, agent, disabled, running, mode, commands
           <button className="shrink-0 rounded-full bg-selected hover:bg-white text-on-selected font-medium text-xs px-4 py-1.5 transition-colors disabled:opacity-40" disabled={disabled || uploading || (!text.trim() && !attachments.length)} onClick={submit}>{running ? t('composer.queue') : t('composer.send')}</button>
         </div>
       </div>
-      {drawOpen && <DrawDialog onClose={() => setDrawOpen(false)} onInsert={async (file) => {
-        // Saved in <config>/tmp (Settings > Temp files clears it), then attached like any picture; sending carries it.
-        const att = await api.tmpImage(file);
-        setAttachments((a) => mergeAttachments(a, [att]));
-      }} />}
-      {formOpen && (
-        <PromptFormDialog cwd={cwd ?? null} agent={agent} draftKey={draftKey} running={!!running} onClose={() => setFormOpen(false)}
-          onSend={(body, atts) => onSend(body, atts)} onInsert={insertText}
-          onEditTypes={() => { setFormOpen(false); window.dispatchEvent(new CustomEvent('vibe:open-settings', { detail: { section: 'formTypes' } })); }} />
-      )}
+      {dialogs}
     </div>
   );
 }

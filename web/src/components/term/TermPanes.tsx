@@ -8,6 +8,12 @@ import { sessionActivity } from '../../lib/activity';
 import { closeTerminal, ensureStarted, fitTerminal, openTerminal, setTerminalFontSize, useTerminals } from '../../lib/terminals';
 import { remoteBridge, useRemoteChat, watchSession } from '../../lib/remote';
 import { complete, type CompleteContext } from '../../lib/term/complete';
+import type { Attachment, PermissionModeId } from '../../lib/agent';
+import { routeSlash, withAppCommands, EFFORT_LEVELS, type SlashRoute } from '../../lib/slashCommands';
+import Composer from '../Composer';
+import { ModelChoiceDialog, runInTerminal } from '../ChatPanel';
+import { ChoiceDialog, McpManagerDialog } from '../SlashDialogs';
+import { toast } from '../Toast';
 import { BUILTIN_PRESETS, type Pane, type Preset } from '../../lib/term/layout';
 import { ago, fit, sessionRows, type SessionRow } from '../../lib/term/rows';
 import { hasView } from '../../platform';
@@ -78,6 +84,8 @@ interface CmdLineProps {
   /** Bumped by the workspace to move keyboard focus here (⌘K, pane focus). */
   focusTick: number;
   placeholder?: string;
+  /** Flows under the content (a session's plan) instead of sitting on the pane's bottom edge. */
+  inline?: boolean;
   onSubmit: (text: string) => void;
   /** Keys the pane body handles first (approvals, list moves); true when used. */
   onKey?: (e: React.KeyboardEvent<HTMLInputElement>, value: string) => boolean;
@@ -86,7 +94,7 @@ interface CmdLineProps {
 }
 
 /** The pane's bottom line: `❯` for commands, `›` for messages to the session. ↑↓ history, Tab completion. */
-export function CmdLine({ paneId, mode, history, ctx, focusTick, placeholder, onSubmit, onKey, onEscape, note }: CmdLineProps) {
+export function CmdLine({ paneId, mode, history, ctx, focusTick, placeholder, inline, onSubmit, onKey, onEscape, note }: CmdLineProps) {
   const [value, setValue] = useState('');
   const [cands, setCands] = useState<string[]>([]);
   const hist = useRef<number | null>(null);
@@ -120,7 +128,7 @@ export function CmdLine({ paneId, mode, history, ctx, focusTick, placeholder, on
     }
   };
   return (
-    <div className="shrink-0 border-t border-[var(--term-border)] px-2 py-1" data-term-cmd={paneId}>
+    <div className={inline ? 'px-1 pb-2' : 'shrink-0 border-t border-[var(--term-border)] px-2 py-1'} data-term-cmd={paneId}>
       {cands.length > 0 && <div className="term-dim truncate">{cands.join('  ')}</div>}
       {note && <div className={`${note.tone === 'error' ? 'term-err' : 'term-dim'} whitespace-pre-wrap break-words`}>{note.text}</div>}
       <div className="flex items-center gap-2">
@@ -173,7 +181,7 @@ function useList(rows: ListRow[], env: TermEnv, paneId: string) {
 
 // ---- pane bodies ----
 
-export interface BodyProps { pane: Pane; env: TermEnv; focused: boolean; cmd: (p: Omit<CmdLineProps, 'paneId' | 'history' | 'ctx' | 'focusTick' | 'note'>) => ReactNode }
+export interface BodyProps { pane: Pane; env: TermEnv; focused: boolean; /** Bumped to move the keyboard into the pane. */ focusTick: number; cmd: (p: Omit<CmdLineProps, 'paneId' | 'history' | 'ctx' | 'focusTick' | 'note'>) => ReactNode }
 
 export function HelpBody({ cmd }: BodyProps) {
   useLang();
@@ -256,42 +264,55 @@ export function SessionsBody({ pane, env, cmd }: BodyProps) {
   );
 }
 
-/** A session shown as its plan only; the line below talks to it. */
-export function SessionBody({ pane, env, cmd }: BodyProps) {
+/** A session shown as its plan only; the line right under the last request talks to it (and takes commands after ⌘K). */
+export function SessionBody({ pane, env, cmd, focusTick }: BodyProps) {
   useLang();
   const id = pane.target.sessionId ?? null;
   const host = pane.target.host;
   const remote = useRemoteChat(host ? id : null);
   const s: ChatSession | null = host ? remote : (id ? env.S.sessions[id] ?? null : null);
   const [mode, setMode] = useState<'msg' | 'cmd'>('msg');
+  /** Built-in Claude commands the SDK cannot show (/model, /mcp, /effort): handled here like the chat view does. */
+  const [slash, setSlash] = useState<SlashRoute | null>(null);
+  useEffect(() => setSlash(null), [id]);
   const planBox = useRef<HTMLDivElement>(null);
   const b = host ? remoteBridge() : null;
   // A remote pane restored from the saved layout: start following its session again (the host replays it).
   useEffect(() => { if (host && id && !remote) void watchSession({ id, agent: 'claude', cwd: pane.target.project ?? '' }).catch(() => {}); }, [host, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fail = (e: Error) => toast(e.message, 'error');
   const act = {
-    send: (text: string) => { if (!s) return; if (b) void b.call('send', { sessionId: s.id, text }).catch((e: Error) => env.note(pane.id, e.message, 'error')); else env.S.send(s.id, text, []); },
+    send: (text: string, files: Attachment[]) => {
+      if (!s) return;
+      if (b) { if (text) void b.call('send', { sessionId: s.id, text }).catch(fail); return; }
+      env.S.send(s.id, text, files);
+    },
     approve: (requestId: string, decision: 'allow' | 'allow_always' | 'deny', message?: string) => { if (!s) return; if (b) void b.call('approve', { sessionId: s.id, requestId, decision, message }); else env.S.approve(s.id, requestId, decision, message); },
     answer: (requestId: string, answers: Record<string, string>) => { if (!s) return; if (b) void b.call('answer', { sessionId: s.id, requestId, answers }); else env.S.answer(s.id, requestId, answers); },
     interrupt: () => { if (!s) return; if (b) void b.call('interrupt', { sessionId: s.id }); else env.S.interrupt(s.id); },
+    mode: (m: PermissionModeId) => { if (!s) return; if (b) void b.call('mode', { sessionId: s.id, mode: m }).catch(fail); else env.S.setMode(s.id, m); },
+    model: (m: string | null) => { if (!s) return; if (b) void b.call('model', { sessionId: s.id, model: m }).catch(fail); else env.S.setModel(s.id, m); },
   };
   const subagents = useMemo<SubagentControls>(() => ({
     tasks: s?.tasks, cwd: s?.cwd ?? '', agentSessionId: s?.agent === 'claude' ? s?.agentSessionId : undefined,
     stop: s && !host && s.agent === 'claude' ? (taskId: string) => env.S.stopTask(s.id, taskId) : undefined,
     background: s && !host && s.agent === 'claude' ? (toolUseId: string) => env.S.backgroundTask(s.id, toolUseId) : undefined,
   }), [s?.tasks, s?.cwd, s?.agentSessionId, s?.agent, s?.id, host]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toList = () => env.replace(pane.id, { kind: pane.target.project ? 'sessions' : 'prompt', target: { project: pane.target.project, host } });
   if (!s) {
     return (
       <>
         <div className="flex-1 px-3 py-2 term-dim">{t('term.session.gone')}</div>
-        {cmd({ mode: 'cmd', onSubmit: () => {}, onEscape: () => env.replace(pane.id, { kind: pane.target.project ? 'sessions' : 'prompt', target: { project: pane.target.project, host } }) })}
+        {cmd({ mode: 'cmd', onSubmit: () => {}, onEscape: toList })}
       </>
     );
   }
   const running = s.status === 'running' || s.status === 'compacting';
   const approval = [...s.items].reverse().find((it): it is Extract<ChatItem, { kind: 'approval' }> => it.kind === 'approval' && !it.decision);
   const question = [...s.items].reverse().find((it): it is Extract<ChatItem, { kind: 'question' }> => it.kind === 'question' && !it.resolved);
-  const onKey = (e: React.KeyboardEvent<HTMLInputElement>, value: string) => {
-    if (mode !== 'msg' || value) return false;
+  /** Keys taken before the line's own while nothing is typed: approvals, answers, Ctrl+C, scrolling the plan, Esc. */
+  const onKey = (e: React.KeyboardEvent<HTMLElement>, value: string) => {
+    if (value || e.nativeEvent.isComposing) return false;
+    if (e.key === 'Escape') { toList(); return true; }
     if (approval && (e.key === 'y' || e.key === 'n' || (e.key === 'a' && approval.canAlwaysAllow))) {
       act.approve(approval.id, e.key === 'y' ? 'allow' : e.key === 'a' ? 'allow_always' : 'deny');
       return true;
@@ -315,20 +336,43 @@ export function SessionBody({ pane, env, cmd }: BodyProps) {
   };
   const hint = approval ? t('term.session.approveHint', { tool: approval.toolName, always: approval.canAlwaysAllow ? ' · a' : '' })
     : question ? t('term.session.questionHint') : running ? t('term.session.runningHint') : t('term.session.placeholder');
+  const runSlash = (route: SlashRoute) => {
+    if (route.kind === 'terminal') { if (runInTerminal(s.cwd, route.command)) toast(t('slash.inTerminal', { cmd: route.command })); else toast(t('slash.noTerminal'), 'error'); }
+    else if (route.kind === 'model' && route.model) { act.model(route.model); toast(t('slash.modelSet', { model: route.model })); }
+    else setSlash(route);
+  };
+  // The same composer as the chat view (pictures with previews, files, @ mentions, / commands, drawing, forms,
+  // permission mode, drafts), drawn as a plain line; ⌘K swaps it for the pane's command line.
+  const footer = mode === 'cmd'
+    ? cmd({ mode: 'cmd', inline: true, onSubmit: () => setMode('msg'), onEscape: () => setMode('msg') })
+    : (
+      <Composer key={s.id} variant="term" draftKey={s.id} cwd={s.cwd} agent={s.agent} disabled={s.status === 'closed'} running={running}
+        mode={s.permissionMode} commands={s.agent === 'claude' ? withAppCommands(s.commands) : s.commands}
+        focusTick={focusTick} placeholder={hint} onKeyFirst={onKey} noAttach={host ? t('term.session.attachRemote') : undefined}
+        onSend={(text, atts) => {
+          const route = s.agent === 'claude' && !host && !atts.length ? routeSlash(text) : null;
+          if (route) { runSlash(route); return; }
+          act.send(text, atts);
+        }}
+        onStop={act.interrupt} onMode={act.mode}
+        tasks={host ? undefined : s.tasks} taskRootLabel={displayTitle(s, 24) ?? (s.agent === 'codex' ? 'Codex' : 'Claude')} taskRootSub={s.agentSessionId?.slice(0, 8)}
+        onStopTask={!host && s.agent === 'claude' ? (taskId) => env.S.stopTask(s.id, taskId) : undefined} />
+    );
   return (
     <>
       <div ref={planBox} className="flex-1 min-h-0 overflow-hidden flex flex-col">
         <SubagentProvider value={subagents}>
           <PlanView items={s.items} cwd={s.cwd} activity={sessionActivity(s)} running={running} tasks={s.tasks} remote={!!host}
-            onJump={() => {}} onApprove={act.approve} onAnswer={act.answer} />
+            onJump={() => {}} onApprove={act.approve} onAnswer={act.answer} footer={footer} />
         </SubagentProvider>
       </div>
-      {cmd({
-        mode, placeholder: mode === 'cmd' ? undefined : hint, onKey,
-        onSubmit: (text) => { if (mode === 'msg') { if (text.trim()) act.send(text.trim()); } else setMode('msg'); },
-        onEscape: () => { if (mode === 'cmd') setMode('msg'); else env.replace(pane.id, { kind: pane.target.project ? 'sessions' : 'prompt', target: { project: pane.target.project, host } }); },
-      })}
       <CmdModeSwitch paneId={pane.id} onCmd={() => setMode('cmd')} />
+      {slash?.kind === 'mcp' && <McpManagerDialog sessionId={s.id} onClose={() => setSlash(null)} onOpenTerminal={() => { setSlash(null); runSlash({ kind: 'terminal', command: '/mcp' }); }} />}
+      {slash?.kind === 'model' && <ModelChoiceDialog value={s.model ?? null} onPick={act.model} onClose={() => setSlash(null)} />}
+      {slash?.kind === 'effort' && (
+        <ChoiceDialog title={t('slash.effortTitle')} choices={EFFORT_LEVELS.map((v) => ({ value: v, label: t(`slash.effort.${v}`), description: t(`slash.effortDesc.${v}`) }))}
+          onPick={(v) => { setSlash(null); act.send(`/effort ${v}`, []); }} onClose={() => setSlash(null)} />
+      )}
     </>
   );
 }

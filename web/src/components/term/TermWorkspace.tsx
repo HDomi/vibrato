@@ -5,7 +5,7 @@ import { t, useLang } from '../../lib/i18n';
 import { setOnScreenSession } from '../../lib/useSessions';
 import type { useBacklogs } from '../../lib/backlog';
 import { agentDefaults } from '../../lib/agentDefaults';
-import { terminalSelection, terminalTail } from '../../lib/terminals';
+import { closeTerminal, openTerminal, terminalSelection, terminalTail } from '../../lib/terminals';
 import { fencedTerminalText } from '../../lib/textSearch';
 import { useUsage } from '../../lib/usageStore';
 import { remoteBridge, startSession as startRemote, useRemoteState, watchSession, type RemoteProjects } from '../../lib/remote';
@@ -442,6 +442,25 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
     focus: (id) => focus(id),
     setRows: (id, open) => { if (open) rowsOpen.current[id] = open; else delete rowsOpen.current[id]; },
   };
+  // A built-in Claude command the SDK cannot show (/plugin, /hooks, ...): the chat view opens it in the right panel's
+  // terminal, which is off screen here, so it gets a shell window of its own (capture: runs before App's listener).
+  useEffect(() => {
+    if (!active) return;
+    const h = (e: Event) => {
+      const d = (e as CustomEvent<{ cwd: string; cmd: string; title: string; handled: boolean }>).detail;
+      const cur = stateRef.current;
+      if (!cur || d.handled) return;
+      const tab = openTerminal(d.cwd, d.cmd, d.title, { pane: true, fontSize: cur.fontSize });
+      const next = addPane(cur.layout, { kind: 'tm', target: { project: d.cwd }, arg: String(tab.id) });
+      if (!next) { closeTerminal(tab.id); toast(t('term.full'), 'error'); d.handled = true; e.stopImmediatePropagation(); return; }
+      setLayout(() => next);
+      d.handled = true;
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('vibe:run-in-terminal', h, { capture: true });
+    return () => window.removeEventListener('vibe:run-in-terminal', h, { capture: true });
+  }, [active, setLayout]);
+
   // File panes report what "Attach" picked; "> n" sends it.
   useEffect(() => {
     const h = (e: Event) => {
@@ -468,7 +487,7 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
           const Body = BODIES[p.kind] ?? PromptBody;
           const cmd: BodyProps['cmd'] = (c) => (
             <CmdLine paneId={p.id} history={state.history} ctx={ctx} focusTick={ticks[p.id] ?? 0} note={notes[p.id] ?? null}
-              mode={c.mode} placeholder={c.placeholder} onKey={c.onKey} onEscape={c.onEscape}
+              mode={c.mode} inline={c.inline} placeholder={c.placeholder} onKey={c.onKey} onEscape={c.onEscape}
               onSubmit={(text) => { c.onSubmit(text); if (c.mode === 'cmd') run(p.id, text); }} />
           );
           return (
@@ -479,7 +498,7 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
               onDragOver={(e) => { if (dragging && dragging !== p.id) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dropOn !== p.id) setDropOn(p.id); } }}
               onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropOn((d) => (d === p.id ? null : d)); }}
               onDrop={(e) => { e.preventDefault(); if (dragging && dragging !== p.id) setLayout((l) => swapPanes(l, dragging, p.id)); setDragging(null); setDropOn(null); }}>
-              <header className="shrink-0 flex items-center gap-2 px-2 border-b border-[var(--term-border)] whitespace-nowrap cursor-grab select-none" draggable
+              <header className="shrink-0 h-8 flex items-center gap-2 px-2.5 border-b border-[var(--term-border)] whitespace-nowrap cursor-grab select-none" draggable
                 title={t('term.pane.dragHint')}
                 onDragStart={(e) => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'move'; setDragging(p.id); }}
                 onDragEnd={() => { setDragging(null); setDropOn(null); }}
@@ -496,13 +515,13 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
                     onClick={(e) => { e.stopPropagation(); setLayout((l) => closePane(l, p.id)); }}>×</button>
                 </span>
               </header>
-              <Body pane={p} env={env} focused={active && p.id === focusId} cmd={cmd} />
+              <Body pane={p} env={env} focused={active && p.id === focusId} focusTick={ticks[p.id] ?? 0} cmd={cmd} />
             </section>
           );
         })}
         {leaving.map((x) => (
           <section key={`gone-${x.pane.id}`} className="term-pane term-out absolute flex flex-col overflow-hidden pointer-events-none" style={rectStyle(x.rect)} aria-hidden>
-            <header className="shrink-0 px-2 border-b border-[var(--term-border)] term-dim whitespace-nowrap">[{x.n}] {paneLabel(x.pane, env)}</header>
+            <header className="shrink-0 h-8 flex items-center px-2.5 border-b border-[var(--term-border)] term-dim whitespace-nowrap">[{x.n}] {paneLabel(x.pane, env)}</header>
           </section>
         ))}
       </div>
