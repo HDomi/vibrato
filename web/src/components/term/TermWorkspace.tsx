@@ -188,6 +188,7 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
 
   const aliasOf = (path: string | undefined) => (path ? favorites.find((f) => f.path === path)?.alias : undefined);
   const projectName = useCallback((path: string | undefined) => (path ? aliasOf(path) ?? baseName(path) ?? path : '~'), [favorites]); // eslint-disable-line react-hooks/exhaustive-deps
+  const projectTitle = useCallback((path: string | undefined) => (path ? favorites.find((f) => f.path === path)?.name || baseName(path) || path : '~'), [favorites]);
 
   // ---- sessions ----
 
@@ -477,7 +478,7 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
   };
 
   const env: TermEnv = {
-    S, favorites, B, presets: state?.presets ?? [], fontSize: state?.fontSize ?? 13, projectName, replace, note, openRow, run,
+    S, favorites, B, presets: state?.presets ?? [], fontSize: state?.fontSize ?? 13, projectName, projectTitle, replace, note, openRow, run,
     focus: (id) => focus(id),
     setRows: (id, open) => { if (open) rowsOpen.current[id] = open; else delete rowsOpen.current[id]; },
   };

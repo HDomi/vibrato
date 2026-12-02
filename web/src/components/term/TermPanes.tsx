@@ -34,6 +34,8 @@ export interface TermEnv {
   fontSize: number;
   /** Alias, else folder name. */
   projectName: (path: string | undefined) => string;
+  /** The favorite's name (as set in the favorites), else the folder name: window titles. */
+  projectTitle: (path: string | undefined) => string;
   replace: (paneId: string, next: Partial<Omit<Pane, 'id'>>) => void;
   note: (paneId: string, text: string, tone?: 'info' | 'error') => void;
   /** Open a listed session in the pane (resuming a past one). */
@@ -597,8 +599,8 @@ export function SchedBody({ pane, env, cmd }: BodyProps) {
 }
 
 /** Short label of what a pane shows, for its title line and the status line. */
-export function paneLabel(p: Pane, env: Pick<TermEnv, 'projectName' | 'S'>): string {
-  const proj = p.target.project ? env.projectName(p.target.project) : '';
+export function paneLabel(p: Pane, env: Pick<TermEnv, 'projectTitle' | 'S'>): string {
+  const proj = p.target.project ? env.projectTitle(p.target.project) : '';
   const host = p.target.host ? `${p.target.host}:` : '';
   switch (p.kind) {
     case 'session': {
