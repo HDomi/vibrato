@@ -1,7 +1,7 @@
 {
   "name": "vibrato",
   "productName": "Vibrato",
-  "version": "7.3.0",
+  "version": "7.3.1",
   "private": true,
   "type": "module",
   "main": "dist/electron/main.cjs",
