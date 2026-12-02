@@ -55,6 +55,7 @@ export function termHelpGroups(): { title: string; rows: [string, string][]; com
         ['ls · ps · sched · /words', t('term.help.lists')],
         ['> 2 · all <msg>', t('term.help.send')],
         ['theme · font', t('term.help.look')],
+        ['game lang', t('term.help.game')],
         ['home:fr …', t('term.help.remote')],
       ],
     },

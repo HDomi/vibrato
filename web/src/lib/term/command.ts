@@ -11,6 +11,7 @@
  *   help | ls | ps | sched | save <name> | load <name> | presets | all <message> | theme <name> | font <size|+|->
  *   main (this window becomes the big one) | zoom (this window alone / back)
  *   layout [cols|spiral]   three columns (from 3 windows, new ones spiral in the third) or the spiral; bare: toggle
+ *   game <name>       a text game in this window (lang: type the falling words)
  *   /words            search past conversations
  *   > 2               send this pane's selection (file, diff, terminal output) to pane 2's session
  */
@@ -38,6 +39,7 @@ export type Command =
   | { kind: 'main' }
   | { kind: 'zoom' }
   | { kind: 'layout'; mode: 'columns' | 'spiral' | 'toggle' }
+  | { kind: 'game'; name: string }
   | { kind: 'save'; name: string }
   | { kind: 'load'; name: string }
   | { kind: 'all'; text: string }
@@ -48,10 +50,10 @@ export type Command =
   | { kind: 'project'; host?: string; alias: string; action: ProjectAction }
   | { kind: 'error'; code: CommandError; detail?: string };
 
-export type CommandError = 'usage.save' | 'usage.load' | 'usage.all' | 'usage.theme' | 'usage.font' | 'usage.search' | 'usage.send' | 'usage.layout' | 'badAlias';
+export type CommandError = 'usage.save' | 'usage.load' | 'usage.all' | 'usage.theme' | 'usage.font' | 'usage.search' | 'usage.send' | 'usage.layout' | 'usage.game' | 'badAlias';
 
 /** First words the command line keeps for itself; a favorite's alias cannot be one of these. */
-export const RESERVED: readonly string[] = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font', 'main', 'zoom', 'layout', 'new', 'last'];
+export const RESERVED: readonly string[] = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font', 'main', 'zoom', 'layout', 'game', 'new', 'last'];
 
 /** A preset name: same shape as an alias, and not a word the second position already means. */
 const PRESET_RE = /^[a-z][a-z0-9-]{0,23}$/;
@@ -91,6 +93,10 @@ export function parseCommand(raw: string): Command {
     case 'presets': return { kind: 'presets' };
     case 'main': return { kind: 'main' };
     case 'zoom': return { kind: 'zoom' };
+    case 'game': {
+      const name = rest.trim().toLowerCase();
+      return name ? { kind: 'game', name } : { kind: 'error', code: 'usage.game' };
+    }
     case 'layout': {
       const m = rest.trim().toLowerCase();
       if (!m) return { kind: 'layout', mode: 'toggle' };

@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cellWidth, MAX_MISSES, newGame, pickWord, points, spawnEvery, step, typeWord, WORDS } from '../web/src/lib/term/games/lang.ts';
+
+/** A repeatable random source. */
+function seq(...values: number[]): () => number {
+  let i = 0;
+  return () => values[i++ % values.length];
+}
+
+test('lang: words come in above the field and drop one row a second', () => {
+  let s = step(newGame(), 10, 40, 0, seq(0.1, 0.2, 0.3));
+  assert.equal(s.words.length, 1);
+  assert.equal(s.words[0].y, -1);
+  s = step(s, 10, 40, 1000, seq(0.1, 0.2, 0.3));
+  assert.equal(s.words[0].y, 0);
+  assert.ok(s.words[0].x >= 0 && s.words[0].x + cellWidth(s.words[0].text) <= 40);
+});
+
+test('lang: a word reaching the input line is a miss, and enough misses end the game', () => {
+  let s = { ...newGame(), spawnIn: 99, words: [{ id: 1, text: 'apple', x: 0, y: 8 }] };
+  s = step(s, 10, 40, 0);
+  assert.equal(s.misses, 0);
+  s = step(s, 10, 40, 1000);
+  assert.equal(s.misses, 1);
+  assert.equal(s.words.length, 0);
+  assert.equal(s.missed[0].text, 'apple');
+  s = { ...s, misses: MAX_MISSES - 1, words: [{ id: 2, text: 'river', x: 0, y: 9 }] };
+  s = step(s, 10, 40, 2000);
+  assert.equal(s.over, true);
+  assert.equal(step(s, 10, 40, 3000), s, 'nothing moves after the end');
+});
+
+test('lang: typing pops the lowest matching word for points; English ignores case', () => {
+  const s = { ...newGame(), words: [{ id: 1, text: 'Apple', x: 0, y: 2 }, { id: 2, text: 'apple', x: 5, y: 6 }, { id: 3, text: '고양이', x: 9, y: 1 }] };
+  const a = typeWord(s, ' APPLE ', 100);
+  assert.equal(a.hit, true);
+  assert.deepEqual(a.state.words.map((w) => w.id), [1, 3]);
+  assert.equal(a.state.score, points('apple'));
+  assert.equal(a.state.pops[0].id, 2);
+  const b = typeWord(a.state, '고양이', 200);
+  assert.equal(b.hit, true);
+  assert.equal(b.state.score, points('apple') + points('고양이'));
+  assert.equal(typeWord(b.state, 'banana', 300).hit, false);
+  // A word still above the field cannot be typed yet.
+  assert.equal(typeWord({ ...newGame(), words: [{ id: 9, text: 'comet', x: 0, y: -1 }] }, 'comet', 0).hit, false);
+});
+
+test('lang: widths, points, pace and word picking', () => {
+  assert.equal(cellWidth('abc'), 3);
+  assert.equal(cellWidth('사과'), 4);
+  assert.ok(points('고양이') > points('cat'));
+  assert.equal(spawnEvery(0), 3);
+  assert.equal(spawnEvery(100000), 1);
+  assert.ok(WORDS.ko.length > 50 && WORDS.en.length > 50);
+  const w = pickWord(['apple'], seq(0.9, 0));
+  assert.ok(w !== 'apple');
+});

@@ -11,7 +11,7 @@
 
 import type { ToolKind } from './command.js';
 
-export type PaneKind = 'prompt' | 'sessions' | 'session' | ToolKind | 'ps' | 'sched' | 'search' | 'help' | 'ls' | 'presets';
+export type PaneKind = 'prompt' | 'sessions' | 'session' | ToolKind | 'ps' | 'sched' | 'search' | 'help' | 'ls' | 'presets' | 'game';
 
 export interface PaneTarget {
   /** Remote host name (the connected one) for a remote session pane. */
@@ -249,7 +249,7 @@ export const BUILTIN_PRESETS: readonly Preset[] = [
 
 /** The current layout as a preset (kinds, projects and sessions; prompts and search panes are left out). */
 export function presetFromLayout(name: string, l: TermLayout): Preset {
-  const keep = l.panes.filter((p) => p.kind !== 'prompt' && p.kind !== 'help' && p.kind !== 'search');
+  const keep = l.panes.filter((p) => p.kind !== 'prompt' && p.kind !== 'help' && p.kind !== 'search' && p.kind !== 'game');
   return {
     name,
     panes: keep.map((p) => ({ kind: p.kind, ...(p.target.project ? { project: p.target.project } : {}), ...(p.target.sessionId ? { sessionId: p.target.sessionId } : {}), ...(p.target.host ? { host: p.target.host } : {}) })),

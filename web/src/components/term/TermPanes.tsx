@@ -608,6 +608,7 @@ export function paneLabel(p: Pane, env: Pick<TermEnv, 'projectName' | 'S'>): str
     case 'sessions': return `${host}${proj} ${t('term.kind.sessions')}`.trim();
     case 'prompt': return t('term.kind.prompt');
     case 'search': return `/${p.arg ?? ''}`;
+    case 'game': return `game ${p.arg ?? ''}`.trim();
     default: return `${proj} ${p.kind}`.trim();
   }
 }

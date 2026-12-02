@@ -1,6 +1,7 @@
 /** Tab completion for the terminal mode's command line. Pure (shared with tests and tui/). */
 
 import { TOOL_KINDS } from './command.js';
+import { GAME_NAMES } from './games/lang.js';
 
 export interface CompleteContext {
   aliases: readonly string[];
@@ -12,7 +13,7 @@ export interface CompleteContext {
   remoteAliases?: readonly string[];
 }
 
-const TOP_WORDS = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font', 'main', 'zoom', 'layout'];
+const TOP_WORDS = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font', 'main', 'zoom', 'layout', 'game'];
 
 export interface Completion {
   /** The input with the last word completed as far as every candidate agrees. */
@@ -48,6 +49,7 @@ export function complete(input: string, ctx: CompleteContext): Completion {
     if (first === 'load') pool = [...ctx.presets];
     else if (first === 'theme') pool = [...ctx.themes];
     else if (first === 'layout') pool = ['cols', 'spiral'];
+    else if (first === 'game') pool = [...GAME_NAMES];
     else if (!TOP_WORDS.includes(first)) pool = ['new', 'last', ...TOOL_KINDS, ...ctx.presets];
   } else if (prior.length === 2 && prior[1].toLowerCase() === 'new') {
     pool = ['cx', 'cl', '-w'];

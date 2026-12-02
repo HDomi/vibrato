@@ -26,6 +26,8 @@ import {
 } from './TermPanes';
 import { TextFilesBody } from './TermFiles';
 import { TextBacklogBody, TextGitBody, TextRunBody } from './TermTools';
+import { GameBody } from './TermGame';
+import { GAME_NAMES } from '../../lib/term/games/lang';
 
 export const THEMES = ['default', 'green', 'amber', 'mono'];
 
@@ -49,7 +51,7 @@ interface Props {
 
 const BODIES: Record<Pane['kind'], (p: BodyProps) => ReactNode> = {
   prompt: PromptBody, help: HelpBody, sessions: SessionsBody, session: SessionBody, tm: ShellBody, fm: TextFilesBody, git: TextGitBody,
-  run: TextRunBody, bl: TextBacklogBody, ps: PsBody, ls: LsBody, presets: PresetsBody, search: SearchBody, sched: SchedBody,
+  run: TextRunBody, bl: TextBacklogBody, ps: PsBody, ls: LsBody, presets: PresetsBody, search: SearchBody, sched: SchedBody, game: GameBody,
 };
 
 /** Panes that keep the keyboard in their own content (a shell, the file list) instead of the command line. */
@@ -301,6 +303,10 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
       case 'help': case 'ls': case 'ps': case 'presets': replace(paneId, { kind: c.kind, target: {} }); return;
       case 'main': setLayout((l) => promotePane(l, paneId)); return;
       case 'zoom': setLayout((l) => toggleZoom(l, paneId)); return;
+      case 'game':
+        if (!(GAME_NAMES as readonly string[]).includes(c.name)) throw new Error(t('term.err.noGame', { name: c.name, list: GAME_NAMES.join(', ') }));
+        replace(paneId, { kind: 'game', target: {}, arg: c.name });
+        return;
       case 'layout': {
         if (cur.layout.panes.length < 3 && c.mode !== 'spiral') throw new Error(t('term.err.layoutFew'));
         setLayout((l) => (c.mode === 'toggle' ? toggleColumns(l) ?? l : setMode(l, c.mode)));
