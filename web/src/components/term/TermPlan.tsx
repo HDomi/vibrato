@@ -52,6 +52,7 @@ function TermPlan({ items, cwd, running, tasks, activity, onApprove, onAnswer, r
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const footerBox = useRef<HTMLDivElement>(null);
   const toBottom = () => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; };
   // Follows new output while at the bottom, like a terminal; scrolled up, it stays put.
   useEffect(() => {
@@ -65,8 +66,18 @@ function TermPlan({ items, cwd, running, tasks, activity, onApprove, onAnswer, r
   useEffect(() => { if (asked > lastAsked.current) { stick.current = true; toBottom(); } lastAsked.current = asked; }, [asked]);
   const shown = turns.filter((x) => x.user);
   return (
-    <div ref={scroller} className="absolute inset-0 overflow-y-auto" data-term-plan=""
-      onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>
+    <div ref={scroller} tabIndex={-1} className="absolute inset-0 overflow-y-auto outline-none" data-term-plan=""
+      onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}
+      // A key typed while the plan (not the line) has the focus, after a click in it: the line takes it, at the bottom.
+      onKeyDown={(e) => {
+        const target = e.target as HTMLElement;
+        if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1 || target.closest('textarea, input, [contenteditable="true"]')) return;
+        const line = footerBox.current?.querySelector<HTMLElement>('textarea, input');
+        if (!line) return;
+        stick.current = true;
+        line.focus();
+        requestAnimationFrame(toBottom);
+      }}>
       <div ref={content} className="px-2 py-1">
         {shown.length === 0 && <div className="term-dim">{t('term.plan.empty')}</div>}
         {shown.map((turn, i) => {
@@ -76,7 +87,8 @@ function TermPlan({ items, cwd, running, tasks, activity, onApprove, onAnswer, r
               activity={live ? activity : null} now={live ? now : 0} onApprove={onApprove} onAnswer={onAnswer} />
           );
         })}
-        {footer && <div className="mt-1">{footer}</div>}
+        {/* Typing (or pasting, or composing Korean) on the line brings the view back down to it and follows again. */}
+        {footer && <div ref={footerBox} className="mt-1" onInputCapture={() => { stick.current = true; requestAnimationFrame(toBottom); }}>{footer}</div>}
       </div>
     </div>
   );
