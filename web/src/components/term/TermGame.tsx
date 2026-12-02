@@ -3,6 +3,7 @@ import { t, useLang } from '../../lib/i18n';
 import { cellWidth, DIFFICULTIES, level, MAX_MISSES, newGame, pace, step, typeWord, type Difficulty, type LangState } from '../../lib/term/games/lang';
 import { Kbd } from './text';
 import type { BodyProps } from './TermPanes';
+import { MineGame } from './TermMine';
 
 /** Best score per difficulty. Easy is the first version's pace, so its old single best carries over. */
 const bestKey = (d: Difficulty) => `vibe.game.lang.best.${d}`;
@@ -37,7 +38,12 @@ const BURST: [string, string, string][] = [
  * characters, the burst is ASCII, the title is drawn with #. Pauses while the window does not have the focus.
  * Esc: from a game over back to the start screen, from there out of the game (this window's command line).
  */
-export function GameBody({ pane, env, focused, focusTick, cmd }: BodyProps) {
+/** `game <name>`: the game the window was opened with. */
+export function GameBody(props: BodyProps) {
+  return props.pane.arg === 'mine' ? <MineGame {...props} /> : <LangGame {...props} />;
+}
+
+function LangGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
   useLang();
   const field = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLSpanElement>(null);

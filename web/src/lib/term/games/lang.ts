@@ -7,9 +7,6 @@
  * starts easy and goes up a level every LEVEL_POINTS points.
  */
 
-export const GAME_NAMES = ['lang'] as const;
-export type GameName = (typeof GAME_NAMES)[number];
-
 export const MAX_MISSES = 5;
 
 export const DIFFICULTIES = ['auto', 'easy', 'normal', 'hard'] as const;

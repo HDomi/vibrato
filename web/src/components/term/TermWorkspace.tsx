@@ -27,7 +27,7 @@ import {
 import { TextFilesBody } from './TermFiles';
 import { TextBacklogBody, TextGitBody, TextRunBody } from './TermTools';
 import { GameBody } from './TermGame';
-import { GAME_NAMES } from '../../lib/term/games/lang';
+import { GAME_NAMES } from '../../lib/term/games';
 
 export const THEMES = ['default', 'green', 'amber', 'mono'];
 

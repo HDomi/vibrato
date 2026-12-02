@@ -1,7 +1,7 @@
 /** Tab completion for the terminal mode's command line. Pure (shared with tests and tui/). */
 
 import { TOOL_KINDS } from './command.js';
-import { GAME_NAMES } from './games/lang.js';
+import { GAME_NAMES } from './games/index.js';
 
 export interface CompleteContext {
   aliases: readonly string[];

@@ -11,7 +11,7 @@
  *   help | ls | ps | sched | save <name> | load <name> | presets | all <message> | theme <name> | font <size|+|->
  *   main (this window becomes the big one) | zoom (this window alone / back)
  *   layout [cols|spiral]   three columns (from 3 windows, new ones spiral in the third) or the spiral; bare: toggle
- *   game <name>       a text game in this window (lang: type the falling words)
+ *   game <name>       a text game in this window (lang: type the falling words, mine: find the mines)
  *   /words            search past conversations
  *   > 2               send this pane's selection (file, diff, terminal output) to pane 2's session
  */
