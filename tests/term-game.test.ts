@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cellWidth, level, MAX_MISSES, multiplier, newGame, pace, pickWord, points, step, typeWord, WORDS } from '../web/src/lib/term/games/lang.ts';
+import { cellWidth, level, speedFactor, MAX_MISSES, multiplier, newGame, pace, pickWord, points, step, typeWord, WORDS } from '../web/src/lib/term/games/lang.ts';
 
 /** A repeatable random source. */
 function seq(...values: number[]): () => number {
@@ -76,4 +76,13 @@ test('lang: difficulty sets the pace and the points; auto speeds up by level', (
   assert.equal(s.words.length, first);
   s = step(s, 30, 40, 0, seq(0.9));
   assert.equal(s.words.length, first + 1);
+});
+
+test('lang: the higher the word when shot, the more it pays', () => {
+  assert.equal(speedFactor(0, 21), 2);
+  assert.equal(speedFactor(20, 21), 0.5);
+  assert.equal(speedFactor(5, 0), 1);
+  const word = (y: number) => typeWord({ ...newGame(), words: [{ id: 1, text: 'river', x: 0, y }] }, 'river', 0, 21).state.score;
+  assert.ok(word(0) > word(10) && word(10) > word(20));
+  assert.equal(word(0), points('river') * 2);
 });

@@ -114,7 +114,7 @@ function LangGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
   const pick = (d: Difficulty) => { setDifficulty(d); try { localStorage.setItem(DIFF_KEY, d); } catch { /* ignore */ } };
   const leave = () => env.replace(pane.id, { kind: 'prompt', target: {} });
   const attempt = (text: string): boolean => {
-    const r = typeWord(game.current, text, Date.now());
+    const r = typeWord(game.current, text, Date.now(), boxRef.current.rows);
     if (!r.hit) return false;
     game.current = r.state;
     setValue('');

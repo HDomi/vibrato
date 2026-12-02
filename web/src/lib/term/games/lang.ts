@@ -136,13 +136,22 @@ export function step(s: LangState, rows: number, cols: number, now: number, rng:
   };
 }
 
-/** Typed `input`: pops the lowest word it matches (English ignores case). */
-export function typeWord(s: LangState, input: string, now: number): { state: LangState; hit: boolean } {
+/**
+ * The speed bonus: a word shot at the top row is worth x2, one about to land x0.5, in a straight line between.
+ * `rows` 0 (unknown field): no bonus.
+ */
+export function speedFactor(y: number, rows: number): number {
+  if (rows <= 1) return 1;
+  return 2 - 1.5 * Math.min(1, Math.max(0, y / (rows - 1)));
+}
+
+/** Typed `input` (Enter): pops the lowest word it matches (English ignores case); higher on screen pays more. */
+export function typeWord(s: LangState, input: string, now: number, rows = 0): { state: LangState; hit: boolean } {
   const want = input.trim().toLowerCase();
   if (!want || s.over) return { state: s, hit: false };
   const match = s.words.filter((w) => w.y >= 0 && w.text.toLowerCase() === want).sort((a, b) => b.y - a.y)[0];
   if (!match) return { state: s, hit: false };
-  const gained = Math.round(points(match.text) * multiplier(s.difficulty, s.score));
+  const gained = Math.round(points(match.text) * multiplier(s.difficulty, s.score) * speedFactor(match.y, rows));
   return {
     hit: true,
     state: {
