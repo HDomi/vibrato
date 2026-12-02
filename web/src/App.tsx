@@ -136,6 +136,9 @@ function AppInner() {
   }, []);
   const [termMode, setTermMode] = useState(() => { try { return localStorage.getItem(LS_TERM_MODE) === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem(LS_TERM_MODE, termMode ? '1' : '0'); } catch { /* ignore */ } }, [termMode]);
+  /** Terminal mode was on at some point: from then on it stays mounted (hidden while off). */
+  const [termEver, setTermEver] = useState(termMode);
+  useEffect(() => { if (termMode) setTermEver(true); }, [termMode]);
   const termHandle = useRef<TermHandle | null>(null);
   /** The terminal mode is what is on screen: the app root drops the wallpaper, glass and motion (.text-mode). */
   const textOnScreen = view === 'vibe' && termMode;
@@ -563,9 +566,18 @@ function AppInner() {
           <Suspense fallback={null}><RemoteView /></Suspense>
           ) : v === 'schedule' ? (
           <Suspense fallback={null}><ScheduleView defaultCwd={project} projects={[...favorites.favorites.map((f) => f.path), ...recent]} onOpenRun={openRun} /></Suspense>
-          ) : termMode ? (
-          <TermWorkspace S={S} favorites={favorites.favorites} B={B} handle={termHandle} active={v === view} />
-        ) : (
+          ) : (
+          <>
+          {/* Terminal mode stays mounted once used, hidden while off: ⇧⌘T back on finds its windows as they were
+              (shell drawers, file previews, Git views, typed text, scroll). */}
+          {termEver && (
+            <div className={termMode ? 'flex-1 min-w-0 flex' : 'absolute inset-0 flex invisible pointer-events-none'} aria-hidden={!termMode || undefined}>
+              <Freeze active={termMode && v === view}>
+                <TermWorkspace S={S} favorites={favorites.favorites} B={B} handle={termHandle} active={termMode && v === view} />
+              </Freeze>
+            </div>
+          )}
+          {!termMode && (
         <div className="flex-1 min-w-0 flex px-[42px] pb-4">
           <div className="w-[61px] shrink-0 flex items-center">
             <Dock favorites={favorites} project={project} onNavigate={openProject} onFavoritesChange={setFavorites} onResumeSession={dockResume} waiting={waiting} badge={projectBadge} />
@@ -699,6 +711,8 @@ function AppInner() {
               onAttach={(h) => { if (!h.isDir) attach([{ path: h.path, name: h.rel.split('/').pop() ?? h.rel, isDir: false, size: 0, mtime: 0, ext: '', hidden: false, kind: 'binary' }]); }} />
           )}
         </div>
+          )}
+          </>
         )}
           </Freeze>
           </div>

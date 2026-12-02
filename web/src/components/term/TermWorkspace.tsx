@@ -94,6 +94,19 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
     const timer = window.setTimeout(() => { savedLayout.current = json; void api.termPatch({ layout: state.layout }).catch(() => {}); }, 400);
     return () => window.clearTimeout(timer);
   }, [state?.layout]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A change still waiting for that moment is written right away when the page goes (quit, reload) or the view unmounts.
+  useEffect(() => {
+    const flush = () => {
+      const l = stateRef.current?.layout;
+      if (!l) return;
+      const json = JSON.stringify(l);
+      if (json === savedLayout.current) return;
+      savedLayout.current = json;
+      void api.termPatch({ layout: l }, { keepalive: true }).catch(() => {});
+    };
+    window.addEventListener('pagehide', flush);
+    return () => { window.removeEventListener('pagehide', flush); flush(); };
+  }, []);
 
   /** Closed windows stay a moment where they were, shrinking away (.term-out). */
   const [leaving, setLeaving] = useState<{ pane: Pane; rect: { x: number; y: number; w: number; h: number }; n: number }[]>([]);
