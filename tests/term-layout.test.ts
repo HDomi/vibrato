@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addPane, closePane, promotePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, replacePane, resizePane, sanitizeLayout, spiralRects, swapPanes, toggleZoom, MAX_PANES, type TermLayout } from '../web/src/lib/term/layout.ts';
+import { addPane, closePane, layoutRects, setMode, toggleColumns, promotePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, replacePane, resizePane, sanitizeLayout, spiralRects, swapPanes, toggleZoom, MAX_PANES, type TermLayout } from '../web/src/lib/term/layout.ts';
 
 const r = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 
@@ -94,4 +94,43 @@ test('replace: a pane turning into another kind drops its arg (a shell id), the 
   assert.equal(replacePane(l, id, { kind: 'session', target: { project: '/p', sessionId: 's2' } }).panes[0].arg, '7');
   assert.equal('arg' in replacePane(l, id, { kind: 'sessions', target: { project: '/p' } }).panes[0], false);
   assert.equal(replacePane(l, id, { kind: 'fm', target: { project: '/p' }, arg: '/p/src' }).panes[0].arg, '/p/src');
+});
+
+test('columns: 1 and 2 take a column each, 3 onwards spiral in the third starting top / bottom', () => {
+  let l = emptyLayout();
+  for (let i = 0; i < 5; i++) l = addPane(l, { kind: 'prompt', target: {} })!;
+  assert.equal(toggleColumns(addPane(addPane(emptyLayout(), { kind: 'prompt', target: {} })!, { kind: 'prompt', target: {} })!), null, 'two panes: no columns');
+  const c = toggleColumns(l)!;
+  assert.equal(c.mode, 'columns');
+  const rects = layoutRects(c);
+  const third = 1 / 3;
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  assert.ok(near(rects[0].x, 0) && near(rects[0].w, third) && near(rects[0].h, 1));
+  assert.ok(near(rects[1].x, third) && near(rects[1].w, third) && near(rects[1].h, 1));
+  // Third column: 3 on top (half), 4 at the right of the bottom half, 5 at its left.
+  assert.ok(near(rects[2].x, 2 * third) && near(rects[2].y, 0) && near(rects[2].h, 0.5) && near(rects[2].w, third));
+  assert.ok(near(rects[3].y, 0.5) && near(rects[3].w, third / 2) && near(rects[3].x, 2 * third + third / 2));
+  assert.ok(near(rects[4].y, 0.5) && near(rects[4].x, 2 * third));
+  // A new pane goes into the third column too; closing down to 2 falls back to the spiral.
+  const six = addPane(c, { kind: 'prompt', target: {} })!;
+  assert.ok(layoutRects(six)[5].x >= 2 * third - 1e-9);
+  const two = closePane(closePane(closePane(c, c.panes[4].id), c.panes[3].id), c.panes[2].id);
+  assert.deepEqual(layoutRects(two), spiralRects(2));
+  // Back to the spiral, and the mode survives a save.
+  assert.equal(toggleColumns(c)!.mode, undefined);
+  assert.equal(sanitizeLayout(JSON.parse(JSON.stringify(c))).mode, 'columns');
+  assert.equal(setMode(c, 'spiral').mode, undefined);
+});
+
+test('columns: the first two panes resize their column, presets keep the mode', () => {
+  let l = emptyLayout();
+  for (let i = 0; i < 3; i++) l = addPane(l, { kind: 'prompt', target: {} })!;
+  const c = setMode(l, 'columns');
+  const wider = resizePane(c, c.panes[0].id, 0.1);
+  assert.ok(Math.abs(layoutRects(wider)[0].w - (1 / 3 + 0.1)) < 1e-9);
+  const narrow = resizePane(c, c.panes[2].id, 0.1);
+  assert.ok(layoutRects(narrow)[2].w > 1 / 3);
+  const p = presetFromLayout('three', { ...c, panes: c.panes.map((x) => ({ ...x, kind: 'tm' as const })) });
+  assert.equal(p.mode, 'columns');
+  assert.equal(layoutFromPreset(p, '/p').mode, 'columns');
 });

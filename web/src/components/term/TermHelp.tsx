@@ -11,8 +11,9 @@ export function termHelpGroups(): { title: string; rows: [string, string][]; com
       title: t('term.help.group.windows'),
       rows: [
         [`${k('⌘N')} · ${k('⌘W')}`, t('term.help.newClose')],
-        [`${k('⌘⌥')}←↑→↓`, t('term.help.moveFocus')],
-        [`${k('⌘⌥⇧')}←↑→↓`, t('term.help.swap')],
+        [`${k('⇧⌘')}←↑→↓`, t('term.help.moveFocus')],
+        [`${k('⌥⌘')}←↑→↓`, t('term.help.swap')],
+        [`${k('⌘\\')} · layout`, t('term.help.columns')],
         [t('term.help.dragKey'), t('term.help.drag')],
         [`${k('⇧⌘↩')} · main`, t('term.help.mainOnly')],
         [`${k('⌘↩')} · zoom`, t('term.help.zoom')],

@@ -10,6 +10,7 @@
  *   home:fr ...       the same on the connected remote host (sessions only)
  *   help | ls | ps | sched | save <name> | load <name> | presets | all <message> | theme <name> | font <size|+|->
  *   main (this window becomes the big one) | zoom (this window alone / back)
+ *   layout [cols|spiral]   three columns (from 3 windows, new ones spiral in the third) or the spiral; bare: toggle
  *   /words            search past conversations
  *   > 2               send this pane's selection (file, diff, terminal output) to pane 2's session
  */
@@ -36,6 +37,7 @@ export type Command =
   | { kind: 'presets' }
   | { kind: 'main' }
   | { kind: 'zoom' }
+  | { kind: 'layout'; mode: 'columns' | 'spiral' | 'toggle' }
   | { kind: 'save'; name: string }
   | { kind: 'load'; name: string }
   | { kind: 'all'; text: string }
@@ -46,10 +48,10 @@ export type Command =
   | { kind: 'project'; host?: string; alias: string; action: ProjectAction }
   | { kind: 'error'; code: CommandError; detail?: string };
 
-export type CommandError = 'usage.save' | 'usage.load' | 'usage.all' | 'usage.theme' | 'usage.font' | 'usage.search' | 'usage.send' | 'badAlias';
+export type CommandError = 'usage.save' | 'usage.load' | 'usage.all' | 'usage.theme' | 'usage.font' | 'usage.search' | 'usage.send' | 'usage.layout' | 'badAlias';
 
 /** First words the command line keeps for itself; a favorite's alias cannot be one of these. */
-export const RESERVED: readonly string[] = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font', 'main', 'zoom', 'new', 'last'];
+export const RESERVED: readonly string[] = ['help', 'ls', 'ps', 'sched', 'presets', 'save', 'load', 'all', 'theme', 'font', 'main', 'zoom', 'layout', 'new', 'last'];
 
 /** A preset name: same shape as an alias, and not a word the second position already means. */
 const PRESET_RE = /^[a-z][a-z0-9-]{0,23}$/;
@@ -89,6 +91,13 @@ export function parseCommand(raw: string): Command {
     case 'presets': return { kind: 'presets' };
     case 'main': return { kind: 'main' };
     case 'zoom': return { kind: 'zoom' };
+    case 'layout': {
+      const m = rest.trim().toLowerCase();
+      if (!m) return { kind: 'layout', mode: 'toggle' };
+      if (m === 'cols' || m === 'columns' || m === '3') return { kind: 'layout', mode: 'columns' };
+      if (m === 'spiral' || m === 'fib') return { kind: 'layout', mode: 'spiral' };
+      return { kind: 'error', code: 'usage.layout' };
+    }
     case 'save': case 'load': {
       const name = rest.trim().toLowerCase();
       if (!PRESET_RE.test(name)) return { kind: 'error', code: word === 'save' ? 'usage.save' : 'usage.load' };

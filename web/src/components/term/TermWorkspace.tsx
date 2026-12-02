@@ -13,7 +13,7 @@ import { parseCommand, type AgentPick, type Command } from '../../lib/term/comma
 import { pushHistory, type CompleteContext } from '../../lib/term/complete';
 import {
   addPane, BUILTIN_PRESETS, closePane, promotePane, emptyLayout, focusNth, layoutFromPreset, neighbor, presetFromLayout, replacePane, resizePane,
-  sanitizeLayout, spiralRects, swapPanes, toggleZoom, type Dir, type Pane, type Preset, type TermLayout,
+  layoutRects, sanitizeLayout, setMode, swapPanes, toggleColumns, toggleZoom, type Dir, type Pane, type Preset, type TermLayout,
 } from '../../lib/term/layout';
 import { sessionRows, type SessionRow } from '../../lib/term/rows';
 import { baseName, parentDir } from '../../lib/paths';
@@ -102,7 +102,7 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
       if (!s) return s;
       let next = fn(s.layout);
       if (!next.panes.length) next = addPane(emptyLayout(), { kind: 'prompt', target: {} })!;
-      const gone = s.layout.panes.flatMap((p, i) => (next.panes.some((x) => x.id === p.id) ? [] : [{ pane: p, rect: s.layout.zoom === p.id ? { x: 0, y: 0, w: 1, h: 1 } : spiralRects(s.layout.panes.length, s.layout.ratios)[i], n: i + 1 }]));
+      const gone = s.layout.panes.flatMap((p, i) => (next.panes.some((x) => x.id === p.id) ? [] : [{ pane: p, rect: s.layout.zoom === p.id ? { x: 0, y: 0, w: 1, h: 1 } : layoutRects(s.layout)[i], n: i + 1 }]));
       if (gone.length) {
         queueMicrotask(() => setLeaving((l) => [...l.filter((x) => !gone.some((g) => g.pane.id === x.pane.id)), ...gone]));
         window.setTimeout(() => setLeaving((l) => l.filter((x) => !gone.some((g) => g.pane.id === x.pane.id))), 200);
@@ -288,6 +288,11 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
       case 'help': case 'ls': case 'ps': case 'presets': replace(paneId, { kind: c.kind, target: {} }); return;
       case 'main': setLayout((l) => promotePane(l, paneId)); return;
       case 'zoom': setLayout((l) => toggleZoom(l, paneId)); return;
+      case 'layout': {
+        if (cur.layout.panes.length < 3 && c.mode !== 'spiral') throw new Error(t('term.err.layoutFew'));
+        setLayout((l) => (c.mode === 'toggle' ? toggleColumns(l) ?? l : setMode(l, c.mode)));
+        return;
+      }
       case 'sched': if (!hasView('schedule')) throw new Error(t('term.sched.unavailable')); replace(paneId, { kind: 'sched', target: {} }); return;
       case 'search': replace(paneId, { kind: 'search', target: {}, arg: c.query }); return;
       case 'save': {
@@ -401,10 +406,17 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
       window.dispatchEvent(new CustomEvent('term:shell', { detail: id }));
       return true;
     }
+    // ⌘\: three columns (from 3 windows) and back to the spiral.
+    if (k === '\\' && !e.shiftKey && !e.altKey) {
+      const next = toggleColumns(l);
+      if (!next) toast(t('term.err.layoutFew'), 'error'); else setLayout(() => next);
+      return true;
+    }
     if (k === 'enter' && id) { setLayout((x) => (e.shiftKey ? promotePane(x, id) : toggleZoom(x, id))); return true; }
-    if (arrow[k] && e.altKey && id) {
+    // ⇧⌘ arrows move the focus to the window that way, ⌥⌘ arrows swap this window with it.
+    if (arrow[k] && id && e.shiftKey !== e.altKey) {
       const other = neighbor(l, id, arrow[k]);
-      if (other) { if (e.shiftKey) setLayout((x) => swapPanes(x, id, other)); else focus(other, true); }
+      if (other) { if (e.altKey) setLayout((x) => swapPanes(x, id, other)); else focus(other, true); }
       return true;
     }
     if (/^[1-9]$/.test(k) && !e.shiftKey && !e.altKey) {
@@ -498,7 +510,7 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
   }, [note]);
 
   if (!state) return <div className="term-root flex-1" />;
-  const rects = spiralRects(layout.panes.length, layout.ratios);
+  const rects = layoutRects(layout);
   const zoom = layout.zoom;
 
   return (
