@@ -1,3 +1,3 @@
 /** The terminal mode's games (`game <name>`). Each has its pure rules in this folder and a window in components/term. */
-export const GAME_NAMES = ['lang', 'mine'] as const;
+export const GAME_NAMES = ['lang', 'mine', 'snake'] as const;
 export type GameName = (typeof GAME_NAMES)[number];

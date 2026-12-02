@@ -4,6 +4,7 @@ import { cellWidth, DIFFICULTIES, level, MAX_MISSES, newGame, pace, step, typeWo
 import { Kbd } from './text';
 import type { BodyProps } from './TermPanes';
 import { MineGame } from './TermMine';
+import { SnakeGame } from './TermSnake';
 
 /** Best score per difficulty. Easy is the first version's pace, so its old single best carries over. */
 const bestKey = (d: Difficulty) => `vibe.game.lang.best.${d}`;
@@ -40,7 +41,7 @@ const BURST: [string, string, string][] = [
  */
 /** `game <name>`: the game the window was opened with. */
 export function GameBody(props: BodyProps) {
-  return props.pane.arg === 'mine' ? <MineGame {...props} /> : <LangGame {...props} />;
+  return props.pane.arg === 'mine' ? <MineGame {...props} /> : props.pane.arg === 'snake' ? <SnakeGame {...props} /> : <LangGame {...props} />;
 }
 
 function LangGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
