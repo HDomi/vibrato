@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { t, useLang } from '../../lib/i18n';
-import { cellWidth, MAX_MISSES, newGame, step, typeWord, type LangState } from '../../lib/term/games/lang';
+import { cellWidth, DIFFICULTIES, level, MAX_MISSES, newGame, pace, step, typeWord, type Difficulty, type LangState } from '../../lib/term/games/lang';
 import { Kbd } from './text';
 import type { BodyProps } from './TermPanes';
 
-const BEST_KEY = 'vibe.game.lang.best';
-const readBest = () => { try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch { return 0; } };
-const writeBest = (n: number) => { try { localStorage.setItem(BEST_KEY, String(n)); } catch { /* ignore */ } };
+/** Best score per difficulty. Easy is the first version's pace, so its old single best carries over. */
+const bestKey = (d: Difficulty) => `vibe.game.lang.best.${d}`;
+function readBest(d: Difficulty): number {
+  try { return Number(localStorage.getItem(bestKey(d)) ?? (d === 'easy' ? localStorage.getItem('vibe.game.lang.best') : null)) || 0; } catch { return 0; }
+}
+const writeBest = (d: Difficulty, n: number) => { try { localStorage.setItem(bestKey(d), String(n)); } catch { /* ignore */ } };
+const readBests = () => Object.fromEntries(DIFFICULTIES.map((d) => [d, readBest(d)])) as Record<Difficulty, number>;
+const DIFF_KEY = 'vibe.game.lang.difficulty';
+function readDifficulty(): Difficulty {
+  try { const v = localStorage.getItem(DIFF_KEY); return (DIFFICULTIES as readonly string[]).includes(v ?? '') ? v as Difficulty : 'auto'; } catch { return 'auto'; }
+}
 
 const TITLE = [
   '#      ###  #   #  ### ',
@@ -24,19 +32,23 @@ const BURST: [string, string, string][] = [
 ];
 
 /**
- * `game lang` (terminal mode): words fall from above the window one row a second; type each before it reaches the
- * input line. All text: the field is positioned characters, the burst is ASCII, the title is drawn with #.
- * Pauses while the window does not have the focus. Esc leaves the game (back to this window's command line).
+ * `game lang` (terminal mode): words fall from above the window; type each and press Enter before it reaches the
+ * input line. The start screen picks the difficulty (↑↓, 1-4 or a click). All text: the field is positioned
+ * characters, the burst is ASCII, the title is drawn with #. Pauses while the window does not have the focus.
+ * Esc: from a game over back to the start screen, from there out of the game (this window's command line).
  */
 export function GameBody({ pane, env, focused, focusTick, cmd }: BodyProps) {
   useLang();
   const field = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const composing = useRef(false);
+  /** An Enter pressed while a Korean syllable was still being composed: fire when it commits. */
+  const fireOnCommit = useRef(false);
   const game = useRef<LangState>(newGame());
   const [phase, setPhase] = useState<'ready' | 'play' | 'over'>('ready');
-  const [best, setBest] = useState(readBest);
+  const [difficulty, setDifficulty] = useState<Difficulty>(readDifficulty);
+  const [bests, setBests] = useState(readBests);
+  const best = bests[difficulty];
   const [newBest, setNewBest] = useState(false);
   const [value, setValue] = useState('');
   const [, setFrame] = useState(0);
@@ -62,18 +74,21 @@ export function GameBody({ pane, env, focused, focusTick, cmd }: BodyProps) {
   }, []);
 
   const running = phase === 'play' && focused && !cmdOpen;
-  // A 10 Hz clock: the burst and "+points" animate on it; every 10th tick the words drop a row.
+  // A 10 Hz clock: the burst and "+points" animate on it; the words drop a row each time the pace's fall time adds up.
   useEffect(() => {
     if (!running) return;
-    let tenths = 0;
+    let acc = 0;
     const timer = window.setInterval(() => {
-      tenths++;
-      if (tenths % 10 === 0) {
+      acc += 100;
+      const g = game.current;
+      const fall = pace(g.difficulty, g.score).fallMs;
+      if (acc >= fall) {
+        acc -= fall;
         const b = boxRef.current;
-        game.current = step(game.current, b.rows, b.cols, Date.now());
+        game.current = step(g, b.rows, b.cols, Date.now());
         if (game.current.over) {
-          const score = game.current.score;
-          if (score > readBest()) { writeBest(score); setBest(score); setNewBest(true); }
+          const { score, difficulty: d } = game.current;
+          if (score > readBest(d)) { writeBest(d, score); setBests(readBests()); setNewBest(true); }
           setPhase('over');
         }
       }
@@ -89,7 +104,8 @@ export function GameBody({ pane, env, focused, focusTick, cmd }: BodyProps) {
     return () => window.removeEventListener('term:cmd', h);
   }, [pane.id]);
 
-  const start = () => { game.current = newGame(); setNewBest(false); setValue(''); setPhase('play'); };
+  const start = (d: Difficulty = difficulty) => { game.current = newGame(d); setNewBest(false); setValue(''); setPhase('play'); };
+  const pick = (d: Difficulty) => { setDifficulty(d); try { localStorage.setItem(DIFF_KEY, d); } catch { /* ignore */ } };
   const leave = () => env.replace(pane.id, { kind: 'prompt', target: {} });
   const attempt = (text: string): boolean => {
     const r = typeWord(game.current, text, Date.now());
@@ -99,14 +115,23 @@ export function GameBody({ pane, env, focused, focusTick, cmd }: BodyProps) {
     setFrame((n) => n + 1);
     return true;
   };
+  /** Enter fires the line at a word (both languages). Korean: an Enter that commits the last syllable fires once it is in. */
+  const fire = (text: string) => { if (!attempt(text)) setValue(''); };
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Escape') { e.preventDefault(); if (value) setValue(''); else leave(); return; }
+    if (e.nativeEvent.isComposing) { if (e.key === 'Enter' && phase === 'play') fireOnCommit.current = true; return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (value) setValue(''); else if (phase === 'over') setPhase('ready'); else leave(); return; }
+    if (phase === 'ready') {
+      const i = DIFFICULTIES.indexOf(difficulty);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick(DIFFICULTIES[(i + (e.key === 'ArrowDown' ? 1 : DIFFICULTIES.length - 1)) % DIFFICULTIES.length]); return; }
+      if (/^[1-4]$/.test(e.key)) { e.preventDefault(); pick(DIFFICULTIES[Number(e.key) - 1]); return; }
+    }
     if (phase !== 'play') {
       if (e.key === 'Enter') { e.preventDefault(); start(); }
+      else if (e.key.length === 1) e.preventDefault();
       return;
     }
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!attempt(value)) setValue(''); }
+    if (e.key === 'Enter') { e.preventDefault(); fire(value); }
+    else if (e.key === ' ') e.preventDefault();
   };
 
   const s = game.current;
@@ -125,8 +150,20 @@ export function GameBody({ pane, env, focused, focusTick, cmd }: BodyProps) {
         {TITLE.map((l, i) => <div key={i} className="term-accent whitespace-pre">{l}</div>)}
         <div className="mt-2">{t('term.game.lang.tagline')}</div>
         <div className="term-dim">{t('term.game.lang.rules', { n: MAX_MISSES })}</div>
-        <div className="mt-2 term-dim">{t('term.game.best')} {best}</div>
-        <div className="mt-2"><Kbd>↩</Kbd> {t('term.game.start')}  <Kbd>Esc</Kbd> {t('term.game.exit')}</div>
+        <div className="mt-2 text-left">
+          <div className="term-dim">{t('term.game.difficulty')}</div>
+          {DIFFICULTIES.map((d, i) => (
+            <div key={d} className={`flex gap-3 cursor-default px-1 ${d === difficulty ? 'term-sel' : ''}`}
+              onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); pick(d); input.current?.focus(); }}
+              onDoubleClick={() => start(d)}>
+              <span className={d === difficulty ? 'term-accent' : 'term-dim'}>{d === difficulty ? '>' : ' '} {i + 1}</span>
+              <span className="w-16">{t(`term.game.diff.${d}`)}</span>
+              <span className="term-dim w-56">{t(`term.game.diff.${d}.desc`)}</span>
+              <span className="term-dim">{t('term.game.best')} {bests[d]}</span>
+            </div>
+          ))}
+        </div>
+        <div className="mt-2"><Kbd>↑</Kbd><Kbd>↓</Kbd> {t('term.game.choose')}  <Kbd>↩</Kbd> {t('term.game.start')}  <Kbd>Esc</Kbd> {t('term.game.exit')}</div>
       </>
     );
   } else if (phase === 'over') {
@@ -135,7 +172,7 @@ export function GameBody({ pane, env, focused, focusTick, cmd }: BodyProps) {
         <div className="term-err">== GAME OVER ==</div>
         <div className="mt-1">{t('term.game.score')} <span className="term-accent">{s.score}</span></div>
         <div className={newBest ? 'term-ok' : 'term-dim'}>{newBest ? t('term.game.newBest') : `${t('term.game.best')} ${best}`}</div>
-        <div className="mt-2"><Kbd>↩</Kbd> {t('term.game.again')}  <Kbd>Esc</Kbd> {t('term.game.exit')}</div>
+        <div className="mt-2"><Kbd>↩</Kbd> {t('term.game.again')}  <Kbd>Esc</Kbd> {t('term.game.menu')}</div>
       </>
     );
   } else if (!focused) {
@@ -147,7 +184,7 @@ export function GameBody({ pane, env, focused, focusTick, cmd }: BodyProps) {
       <div className="shrink-0 px-2 flex gap-2 whitespace-nowrap">
         <span><span className="term-dim">{t('term.game.score')} </span><span className="term-accent">{s.score}</span></span>
         <span className="flex-1 text-center term-dim truncate">
-          {name} · miss <span className="term-err">{'x'.repeat(s.misses)}</span>{'.'.repeat(Math.max(0, MAX_MISSES - s.misses))}
+          {name} · {t(`term.game.diff.${phase === 'ready' ? difficulty : s.difficulty}`)}{s.difficulty === 'auto' && phase !== 'ready' ? ` Lv${level(s.score)}` : ''} · miss <span className="term-err">{'x'.repeat(s.misses)}</span>{'.'.repeat(Math.max(0, MAX_MISSES - s.misses))}
         </span>
         <span><span className="term-dim">{t('term.game.best')} </span><span className={newBest ? 'term-ok' : 'term-accent'}>{Math.max(best, s.score)}</span></span>
       </div>
@@ -193,9 +230,8 @@ export function GameBody({ pane, env, focused, focusTick, cmd }: BodyProps) {
             <span className="term-ok">&gt;</span>
             <input ref={input} value={value} spellCheck={false} autoCapitalize="off" autoCorrect="off" className="term-input flex-1 min-w-0"
               placeholder={phase === 'play' ? t('term.game.typeHere') : t('term.game.pressEnter')}
-              onChange={(e) => { const v = e.target.value; setValue(v); if (phase === 'play' && !composing.current) attempt(v); }}
-              onCompositionStart={() => { composing.current = true; }}
-              onCompositionEnd={(e) => { composing.current = false; if (phase === 'play') attempt(e.currentTarget.value); }}
+              onChange={(e) => setValue(e.target.value)}
+              onCompositionEnd={(e) => { if (fireOnCommit.current) { fireOnCommit.current = false; if (phase === 'play') fire(e.currentTarget.value); } }}
               onKeyDown={onKeyDown} />
           </div>
         )}

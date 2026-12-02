@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cellWidth, MAX_MISSES, newGame, pickWord, points, spawnEvery, step, typeWord, WORDS } from '../web/src/lib/term/games/lang.ts';
+import { cellWidth, level, MAX_MISSES, multiplier, newGame, pace, pickWord, points, step, typeWord, WORDS } from '../web/src/lib/term/games/lang.ts';
 
 /** A repeatable random source. */
 function seq(...values: number[]): () => number {
@@ -18,7 +18,7 @@ test('lang: words come in above the field and drop one row a second', () => {
 });
 
 test('lang: a word reaching the input line is a miss, and enough misses end the game', () => {
-  let s = { ...newGame(), spawnIn: 99, words: [{ id: 1, text: 'apple', x: 0, y: 8 }] };
+  let s = { ...newGame(), spawnIn: 99999, words: [{ id: 1, text: 'apple', x: 0, y: 8 }] };
   s = step(s, 10, 40, 0);
   assert.equal(s.misses, 0);
   s = step(s, 10, 40, 1000);
@@ -50,9 +50,30 @@ test('lang: widths, points, pace and word picking', () => {
   assert.equal(cellWidth('abc'), 3);
   assert.equal(cellWidth('사과'), 4);
   assert.ok(points('고양이') > points('cat'));
-  assert.equal(spawnEvery(0), 3);
-  assert.equal(spawnEvery(100000), 1);
   assert.ok(WORDS.ko.length > 50 && WORDS.en.length > 50);
   const w = pickWord(['apple'], seq(0.9, 0));
   assert.ok(w !== 'apple');
+});
+
+test('lang: difficulty sets the pace and the points; auto speeds up by level', () => {
+  assert.deepEqual(pace('easy', 0), { fallMs: 1000, spawnMs: 3000 });
+  assert.ok(pace('normal', 0).fallMs < pace('easy', 0).fallMs);
+  assert.ok(pace('hard', 0).fallMs < pace('normal', 0).fallMs && pace('hard', 0).spawnMs < pace('normal', 0).spawnMs);
+  assert.deepEqual(pace('auto', 0), pace('easy', 0));
+  assert.equal(level(0), 1);
+  assert.equal(level(320), 3);
+  assert.ok(pace('auto', 1000).fallMs < pace('auto', 0).fallMs);
+  assert.ok(pace('auto', 1e6).fallMs >= 350 && pace('auto', 1e6).spawnMs >= 900);
+  assert.equal(multiplier('hard', 0), 2);
+  const hard = typeWord({ ...newGame('hard'), words: [{ id: 1, text: 'cat', x: 0, y: 1 }] }, 'cat', 0);
+  assert.equal(hard.state.score, points('cat') * 2);
+  // A new word every spawnMs of play: easy spawns again after 3 steps of 1000 ms.
+  let s = newGame('easy');
+  s = step(s, 30, 40, 0, seq(0.3));
+  const first = s.words.length;
+  s = step(s, 30, 40, 0, seq(0.6));
+  s = step(s, 30, 40, 0, seq(0.6));
+  assert.equal(s.words.length, first);
+  s = step(s, 30, 40, 0, seq(0.9));
+  assert.equal(s.words.length, first + 1);
 });

@@ -1,15 +1,46 @@
 /**
  * "lang": a typing game for the terminal mode (`game lang`). Pure rules, no DOM or timers, so the tests can run it.
  *
- * Words in Korean or English drop in from above the field, one row per second. Typing a word exactly (the lowest
+ * Words in Korean or English drop in from above the field. Typing a word exactly and pressing Enter (the lowest
  * one, if it is on screen twice) pops it for points; a word that reaches the input line is a miss, and
- * MAX_MISSES misses end the game. New words come more often as the score grows; the fall speed stays the same.
+ * MAX_MISSES misses end the game. The difficulty sets how fast words fall and how often new ones come; "auto"
+ * starts easy and goes up a level every LEVEL_POINTS points.
  */
 
 export const GAME_NAMES = ['lang'] as const;
 export type GameName = (typeof GAME_NAMES)[number];
 
 export const MAX_MISSES = 5;
+
+export const DIFFICULTIES = ['auto', 'easy', 'normal', 'hard'] as const;
+export type Difficulty = (typeof DIFFICULTIES)[number];
+
+/** Points per level in "auto". */
+export const LEVEL_POINTS = 150;
+
+/** A row's fall time and the time between new words, in ms. Easy is the first version's pace: a row a second. */
+const PACE: Record<Exclude<Difficulty, 'auto'>, { fallMs: number; spawnMs: number }> = {
+  easy: { fallMs: 1000, spawnMs: 3000 },
+  normal: { fallMs: 700, spawnMs: 2000 },
+  hard: { fallMs: 450, spawnMs: 1200 },
+};
+
+/** "auto": level 1 at the start, one more every LEVEL_POINTS points. */
+export function level(score: number): number {
+  return 1 + Math.floor(score / LEVEL_POINTS);
+}
+
+export function pace(difficulty: Difficulty, score: number): { fallMs: number; spawnMs: number } {
+  if (difficulty !== 'auto') return PACE[difficulty];
+  const l = level(score) - 1;
+  return { fallMs: Math.max(350, 1000 - l * 70), spawnMs: Math.max(900, 3000 - l * 250) };
+}
+
+/** Score multiplier: harder pays more ("auto" by its level). */
+export function multiplier(difficulty: Difficulty, score: number): number {
+  if (difficulty === 'auto') return 1 + (level(score) - 1) * 0.25;
+  return difficulty === 'hard' ? 2 : difficulty === 'normal' ? 1.5 : 1;
+}
 
 const KO = [
   '사과', '바다', '하늘', '구름', '나무', '고양이', '강아지', '자전거', '컴퓨터', '키보드', '모니터', '터미널', '바람', '노을', '달빛',
@@ -49,11 +80,6 @@ export function points(text: string): number {
   return 10 + cellWidth(text) * 5;
 }
 
-/** Seconds between new words: 3 at the start, down to 1 as the score grows. */
-export function spawnEvery(score: number): number {
-  return Math.max(1, 3 - Math.floor(score / 250) * 0.25);
-}
-
 export interface FallingWord { id: number; text: string; x: number; y: number }
 /** A word just typed: shown bursting for a moment where it was. */
 export interface Pop { id: number; text: string; x: number; y: number; points: number; at: number }
@@ -67,12 +93,13 @@ export interface LangState {
   missed: { id: number; text: string; x: number; at: number }[];
   over: boolean;
   nextId: number;
-  /** Seconds until the next word. */
+  /** ms until the next word. */
   spawnIn: number;
+  difficulty: Difficulty;
 }
 
-export function newGame(): LangState {
-  return { words: [], pops: [], score: 0, misses: 0, missed: [], over: false, nextId: 1, spawnIn: 0 };
+export function newGame(difficulty: Difficulty = 'easy'): LangState {
+  return { words: [], pops: [], score: 0, misses: 0, missed: [], over: false, nextId: 1, spawnIn: 0, difficulty };
 }
 
 /** A random word, Korean or English, not already falling. */
@@ -86,8 +113,9 @@ export function pickWord(onScreen: readonly string[], rng: () => number = Math.r
 }
 
 /**
- * One second of play in a field `rows` tall and `cols` wide: every word drops a row (from y = -1, above the field);
- * those that reach `rows` (the input line) are misses; a new word comes in when it is due. `now` stamps misses.
+ * One fall step (pace().fallMs of play) in a field `rows` tall and `cols` wide: every word drops a row (from y = -1,
+ * above the field); those that reach `rows` (the input line) are misses; a new word comes in when it is due.
+ * `now` stamps misses.
  */
 export function step(s: LangState, rows: number, cols: number, now: number, rng: () => number = Math.random): LangState {
   if (s.over) return s;
@@ -96,12 +124,13 @@ export function step(s: LangState, rows: number, cols: number, now: number, rng:
   let words = moved.filter((w) => w.y < rows);
   const misses = s.misses + landed.length;
   let { nextId } = s;
-  let spawnIn = s.spawnIn - 1;
+  const p = pace(s.difficulty, s.score);
+  let spawnIn = s.spawnIn - p.fallMs;
   if (spawnIn <= 0) {
     const text = pickWord(words.map((w) => w.text), rng);
     const x = Math.floor(rng() * Math.max(1, cols - cellWidth(text) + 1));
     words = [...words, { id: nextId++, text, x, y: -1 }];
-    spawnIn = spawnEvery(s.score);
+    spawnIn = p.spawnMs;
   }
   return {
     ...s, words, misses, nextId, spawnIn,
@@ -116,7 +145,7 @@ export function typeWord(s: LangState, input: string, now: number): { state: Lan
   if (!want || s.over) return { state: s, hit: false };
   const match = s.words.filter((w) => w.y >= 0 && w.text.toLowerCase() === want).sort((a, b) => b.y - a.y)[0];
   if (!match) return { state: s, hit: false };
-  const gained = points(match.text);
+  const gained = Math.round(points(match.text) * multiplier(s.difficulty, s.score));
   return {
     hit: true,
     state: {
