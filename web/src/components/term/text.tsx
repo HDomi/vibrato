@@ -85,7 +85,7 @@ export function KeyHint({ keys, label, className }: { keys: string[]; label?: Re
 const KEY_TOKEN = /^(?:[⌘⌥⇧⌃]+.+|Ctrl\+.+|Alt\+.+|Shift\+.+|[↩⏎⌫⌦↑↓←→]+|.*[←↑→↓]|Enter|Esc|Tab|Space|Home|End|PgUp|PgDn|Del|F\d{1,2}|[a-z0-9]|\d…\d|\d⏎)$/;
 
 /**
- * A key legend written as text ("⌘N · ⌘W", "↑ ↓ · Enter · 2⏎", "⇧⌘↩ · main") with every key in a keycap and the
+ * A key legend written as text ("⌘T · ⌘W", "↑ ↓ · Enter · 2⏎", "⇧⌘↩ · main") with every key in a keycap and the
  * rest (commands, words) left as text.
  */
 export function KeyText({ text }: { text: string }) {

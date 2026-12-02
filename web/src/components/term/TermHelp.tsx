@@ -10,7 +10,7 @@ export function termHelpGroups(): { title: string; rows: [string, string][]; com
     {
       title: t('term.help.group.windows'),
       rows: [
-        [`${k('⌘N')} · ${k('⌘W')}`, t('term.help.newClose')],
+        [`${k('⌘T')} · ${k('⌘W')}`, t('term.help.newClose')],
         [`${k('⇧⌘')}←↑→↓`, t('term.help.moveFocus')],
         [`${k('⌥⌘')}←↑→↓`, t('term.help.swap')],
         [`${k('⌘\\')} · layout`, t('term.help.columns')],

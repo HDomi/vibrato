@@ -58,7 +58,7 @@ const BODIES: Record<Pane['kind'], (p: BodyProps) => ReactNode> = {
 const OWN_FOCUS = new Set<Pane['kind']>(['tm', 'fm']);
 
 /**
- * VIBE terminal mode: text-only windows in a spiral (⌘N adds one), each with a command line that opens a project's
+ * VIBE terminal mode: text-only windows in a spiral (⌘T adds one), each with a command line that opens a project's
  * sessions (as their plan), a shell, files, Git and more by the favorite's alias. See lib/term/command.ts.
  */
 export default function TermWorkspace({ S, favorites, B, handle, active }: Props) {
@@ -408,7 +408,8 @@ export default function TermWorkspace({ S, favorites, B, handle, active }: Props
     const l = cur.layout;
     const id = l.focus;
     const arrow: Record<string, Dir> = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', arrowdown: 'down' };
-    if (k === 'n' && !e.shiftKey && !e.altKey) {
+    // ⌘T: a new window (⇧⌘T is the app's terminal mode toggle).
+    if (k === 't' && !e.shiftKey && !e.altKey) {
       const next = addPane(l, { kind: 'prompt', target: {} });
       if (!next) { toast(t('term.full'), 'error'); return true; }
       setLayout(() => next);
