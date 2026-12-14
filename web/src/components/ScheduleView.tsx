@@ -21,13 +21,15 @@ const MODES = [
 const GRACE = [0, 30, 60, 180, 720, 1440];
 /** Same pattern as server/remote/notify.ts validWebhook, which the server checks for real. */
 const DISCORD_WEBHOOK = /^https:\/\/(?:ptb\.|canary\.)?(?:discord\.com|discordapp\.com)\/api\/webhooks\/(\d{5,25})\/([\w-]{20,200})$/;
+/** Same pattern as server/slack.ts validSlackWebhook. */
+const SLACK_WEBHOOK = /^https:\/\/hooks\.slack\.com\/(?:triggers|workflows)\/[\w-]{2,80}(?:\/[\w-]{2,80}){2,3}$/;
 const POWER: SchedulePower[] = ['none', 'awake', 'wake'];
 const input = 'w-full bg-black/20 rounded-md px-2.5 py-1.5 outline-none border border-white/5 focus:border-white/20';
 
-type Draft = Required<Pick<ScheduleInput, 'name' | 'cwd' | 'agent' | 'skill' | 'prompt' | 'cron' | 'permissionMode' | 'enabled' | 'graceMinutes' | 'power' | 'discordWebhook'>> & Pick<ScheduleInput, 'resumeSessionId' | 'resumeTitle'>;
+type Draft = Required<Pick<ScheduleInput, 'name' | 'cwd' | 'agent' | 'skill' | 'prompt' | 'cron' | 'permissionMode' | 'enabled' | 'graceMinutes' | 'power' | 'discordWebhook' | 'discordEnabled' | 'slackWebhook' | 'slackEnabled'>> & Pick<ScheduleInput, 'resumeSessionId' | 'resumeTitle'>;
 
-const blank = (cwd: string): Draft => ({ name: '', cwd, agent: 'claude', skill: '', prompt: '', cron: '0 9 * * 1-5', permissionMode: 'acceptEdits', enabled: true, graceMinutes: 720, power: 'awake', discordWebhook: '' });
-const fromSchedule = (s: Schedule): Draft => ({ name: s.name, cwd: s.cwd, agent: s.agent, skill: s.skill, prompt: s.prompt, cron: s.cron, permissionMode: s.permissionMode, enabled: s.enabled, graceMinutes: s.graceMinutes, power: s.power, discordWebhook: s.discordWebhook ?? '', resumeSessionId: s.resumeSessionId, resumeTitle: s.resumeTitle });
+const blank = (cwd: string): Draft => ({ name: '', cwd, agent: 'claude', skill: '', prompt: '', cron: '0 9 * * 1-5', permissionMode: 'acceptEdits', enabled: true, graceMinutes: 720, power: 'awake', discordWebhook: '', discordEnabled: false, slackWebhook: '', slackEnabled: false });
+const fromSchedule = (s: Schedule): Draft => ({ name: s.name, cwd: s.cwd, agent: s.agent, skill: s.skill, prompt: s.prompt, cron: s.cron, permissionMode: s.permissionMode, enabled: s.enabled, graceMinutes: s.graceMinutes, power: s.power, discordWebhook: s.discordWebhook ?? '', discordEnabled: s.discordEnabled ?? !!s.discordWebhook, slackWebhook: s.slackWebhook ?? '', slackEnabled: s.slackEnabled ?? !!s.slackWebhook, resumeSessionId: s.resumeSessionId, resumeTitle: s.resumeTitle });
 
 function describeCron(expr: string): string {
   try { return describe(parseCron(expr), getLang() === 'ko' ? 'ko' : 'en'); } catch { return ''; }
@@ -334,10 +336,16 @@ export default function ScheduleView({ defaultCwd, projects, onOpenRun }: {
                 </select>
               </Field>
 
-              <Field label={t('sched.discord')} hint={t('sched.discordHint')}>
-                <input className="w-full bg-black/20 border border-line rounded-md px-2 py-1 outline-none font-mono text-[12px]" spellCheck={false} placeholder="https://discord.com/api/webhooks/..."
-                  value={draft.discordWebhook} onChange={(e) => set('discordWebhook', e.target.value)} />
-                {draft.discordWebhook.trim() && !DISCORD_WEBHOOK.test(draft.discordWebhook.trim()) && <div className="mt-1.5 text-[11px] text-amber-300/80">{t('sched.discordInvalid')}</div>}
+              <Field label={t('sched.notify')} hint={t('sched.discordHint')}>
+                <div className="space-y-2">
+                  <WebhookRow label={t('sched.discord')} on={draft.discordEnabled} onToggle={(v) => set('discordEnabled', v)}
+                    value={draft.discordWebhook} onChange={(v) => set('discordWebhook', v)} placeholder="https://discord.com/api/webhooks/..."
+                    invalid={!!draft.discordWebhook.trim() && !DISCORD_WEBHOOK.test(draft.discordWebhook.trim()) ? t('sched.discordInvalid') : null} />
+                  <WebhookRow label={t('sched.slack')} on={draft.slackEnabled} onToggle={(v) => set('slackEnabled', v)}
+                    value={draft.slackWebhook} onChange={(v) => set('slackWebhook', v)} placeholder="https://hooks.slack.com/triggers/..."
+                    invalid={!!draft.slackWebhook.trim() && !SLACK_WEBHOOK.test(draft.slackWebhook.trim()) ? t('sched.slackInvalid') : null}
+                    note={t('sched.slackHint')} />
+                </div>
               </Field>
             </div>
             <div className="flex-1 min-h-[220px] flex flex-col border-t border-line">
@@ -371,6 +379,32 @@ export default function ScheduleView({ defaultCwd, projects, onOpenRun }: {
           </div>
         </div>
       </main>
+    </div>
+  );
+}
+
+/** A notice channel: an on/off switch, and the webhook URL while it is on (kept when switched off). */
+function WebhookRow({ label, on, onToggle, value, onChange, placeholder, invalid, note }: {
+  label: string; on: boolean; onToggle: (on: boolean) => void; value: string; onChange: (v: string) => void;
+  placeholder: string; invalid: string | null; note?: string;
+}) {
+  return (
+    <div className={`rounded-lg border px-3 py-2 ${on ? 'border-white/20 bg-white/[0.05]' : 'border-white/5'}`}>
+      <label className="flex items-center gap-2.5 cursor-pointer">
+        <button type="button" role="switch" aria-checked={on} onClick={() => onToggle(!on)}
+          className={`relative w-8 h-[18px] shrink-0 rounded-full transition-colors ${on ? 'bg-sky-500/80' : 'bg-white/15'}`}>
+          <span className={`absolute top-[2px] left-[2px] w-[14px] h-[14px] rounded-full bg-white transition-transform ${on ? 'translate-x-[14px]' : ''}`} />
+        </button>
+        <span className={on ? 'text-zinc-100' : 'text-zinc-400'}>{label}</span>
+      </label>
+      {on && (
+        <div className="mt-2">
+          <input className="w-full bg-black/20 border border-line rounded-md px-2 py-1 outline-none font-mono text-[12px]" spellCheck={false} placeholder={placeholder}
+            value={value} onChange={(e) => onChange(e.target.value)} />
+          {invalid && <div className="mt-1.5 text-[11px] text-amber-300/80">{invalid}</div>}
+          {note && <div className="mt-1.5 text-[11px] text-zinc-500 leading-relaxed whitespace-pre-line">{note}</div>}
+        </div>
+      )}
     </div>
   );
 }

@@ -4,9 +4,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CONFIG_DIR, loadConfig, PORT, saveConfig, withConfigLock } from './config.js';
 import type { SessionRegistry } from './sessions.js';
-import { cleanSchedule, discordMessage, dueAction, earliestNext, nextOccurrence, promptText, ScheduleError, type RunNotice, type Schedule, type ScheduleRun } from './schedule.js';
+import { cleanSchedule, discordMessage, dueAction, notifyTargets, slackVars, earliestNext, nextOccurrence, promptText, ScheduleError, type RunNotice, type Schedule, type ScheduleRun } from './schedule.js';
 import { SchedulePower, type PowerStatus } from './os/schedulePower.js';
 import { sendDiscord } from './remote/notify.js';
+import { sendSlack } from './slack.js';
 
 const TICK_MS = 30 * 1000;
 /** Keep an awake Mac from idle-sleeping this long before a run. */
@@ -192,18 +193,22 @@ export class Scheduler {
     this.active.set(s.id, run.id);
     this.add(run);
     this.power.holdAwake(true);
-    // Start and end messages go out in order, each retried while the network comes back after a wake.
-    let notices = Promise.resolve();
-    const notify = (notice: RunNotice, at: number) => {
-      const url = s.discordWebhook;
-      if (url) notices = notices.then(() => postDiscord(url, discordMessage(s.name, notice, at)));
+    // Start and end messages go out in order per channel, each retried while the network comes back after a wake.
+    // Slack also gets the content: the prompt at the start, the agent's answer at the end, the error on a stop.
+    const targets = notifyTargets(s);
+    let discordQueue = Promise.resolve();
+    let slackQueue = Promise.resolve();
+    const notify = (notice: RunNotice, at: number, content: string) => {
+      const { discord, slack } = targets;
+      if (discord) discordQueue = discordQueue.then(async () => { await retrying('Discord', () => sendDiscord(discord, discordMessage(s.name, notice, at))); });
+      if (slack) slackQueue = slackQueue.then(() => postSlack(slack, slackVars(s.name, notice, at, content)));
     };
-    notify('start', run.startedAt);
-    const finish = (status: 'done' | 'failed', p: Partial<ScheduleRun> = {}) => {
+    notify('start', run.startedAt, promptText(s));
+    const finish = (status: 'done' | 'failed', p: Partial<ScheduleRun> = {}, answer = '') => {
       if (run.status === 'done' || run.status === 'failed') return;
       const endedAt = Date.now();
       this.patch(run, { ...p, status, endedAt });
-      notify(status === 'done' ? 'done' : 'stop', endedAt);
+      notify(status === 'done' ? 'done' : 'stop', endedAt, status === 'done' ? answer : p.error ?? '');
     };
     try {
       await assertDir(s.cwd);
@@ -219,7 +224,7 @@ export class Scheduler {
           else if (e.kind === 'approval.request' || e.kind === 'question.request') this.patch(run, { status: 'waiting' });
           else if ((e.kind === 'approval.resolved' || e.kind === 'question.resolved') && run.status === 'waiting') this.patch(run, { status: 'running' });
           else if (e.kind === 'result') {
-            finish(e.ok ? 'done' : 'failed', { costUsd: e.turnCostUsd, agentSessionId: e.agentSessionId ?? run.agentSessionId, error: e.ok ? undefined : e.text.slice(0, 500) || 'The run ended with an error' });
+            finish(e.ok ? 'done' : 'failed', { costUsd: e.turnCostUsd, agentSessionId: e.agentSessionId ?? run.agentSessionId, error: e.ok ? undefined : e.text.slice(0, 500) || 'The run ended with an error' }, e.text);
             off(); resolve();
           } else if (e.kind === 'status' && e.status === 'closed') {
             finish('failed', { error: 'The session closed before the run finished' });
@@ -256,21 +261,31 @@ async function assertDir(dir: string) {
   if (!st?.isDirectory()) throw new ScheduleError(`Folder not found: ${dir}`);
 }
 
-const DISCORD_RETRY_MS = [5000, 15000, 30000];
+const NOTICE_RETRY_MS = [5000, 15000, 30000];
+/** Gap between the parts of a long Slack notice, under Slack's per-trigger rate limit. */
+const SLACK_PART_GAP_MS = 1100;
 
-/** Post a run notice; retried while the network comes back after a wake, failures logged, never thrown. */
-async function postDiscord(url: string, content: string) {
+/** Send one notice, retried while the network comes back after a wake; failures logged, never thrown. Resolves to whether it went out. */
+async function retrying(label: string, send: () => Promise<void>): Promise<boolean> {
   for (let i = 0; ; i++) {
-    try { await sendDiscord(url, content); return; } catch (err) {
-      const delay = DISCORD_RETRY_MS[i];
+    try { await send(); return true; } catch (err) {
+      const delay = NOTICE_RETRY_MS[i];
       // 4xx other than rate limiting will not get better by retrying (deleted webhook, bad token).
       const final = /answered 4(?!29)\d\d/.test((err as Error).message);
       if (final || delay === undefined) {
-        console.warn(`[vibrato] schedule: Discord notice failed: ${(err as Error).message}`);
-        return;
+        console.warn(`[vibrato] schedule: ${label} notice failed: ${(err as Error).message}`);
+        return false;
       }
       await new Promise((r) => setTimeout(r, delay).unref());
     }
+  }
+}
+
+/** The parts of one Slack notice in order; a part that cannot be sent drops the rest. */
+async function postSlack(url: string, parts: Record<string, string>[]) {
+  for (const [i, vars] of parts.entries()) {
+    if (i > 0) await new Promise((r) => setTimeout(r, SLACK_PART_GAP_MS).unref());
+    if (!await retrying('Slack', () => sendSlack(url, vars))) return;
   }
 }
 

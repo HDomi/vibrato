@@ -92,6 +92,10 @@ export interface Schedule {
   resumeSessionId?: string; resumeTitle?: string;
   /** Discord webhook notified when a run starts, finishes or stops. */
   discordWebhook?: string;
+  /** Slack workflow webhook (variables title · date · sc_title · content). */
+  slackWebhook?: string;
+  /** Toggles; absent counts as on when the URL is set. */
+  discordEnabled?: boolean; slackEnabled?: boolean;
   /** Next run time (server computed); null when disabled or never. */
   next: number | null;
 }

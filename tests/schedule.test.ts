@@ -110,3 +110,46 @@ test('schedule: discord webhook setting and message format', async () => {
   assert.equal(discordMessage('x', 'done', t).split('\n').join('|').replace(/\|\|작업이름: x/, ''), '⏰ [Vibrato Scheduler]|작업 여부: ✅ 완료|작업 완료 시간: 2026.11.07 09:05|----------------------------------------');
   assert.equal(discordMessage('x', 'stop', t).split('\n').join('|').replace(/\|\|작업이름: x/, ''), '⏰ [Vibrato Scheduler]|작업 여부: 🔴 중지|작업 중지 시간: 2026.11.07 09:05|----------------------------------------');
 });
+
+test('schedule: slack workflow webhook, toggles and long content parts', async () => {
+  const { slackVars, notifyTargets } = await import('../server/schedule');
+  const { validSlackWebhook, sendSlack, splitText } = await import('../server/slack');
+  const slack = 'https://hooks.slack.com/triggers/T01ABCDEF/1234567890123/0123456789abcdef0123456789abcdef';
+  const discord = 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz_ABCDEF-123';
+  assert.ok(validSlackWebhook(slack));
+  assert.ok(validSlackWebhook('https://hooks.slack.com/workflows/T01ABCDEF/A02BCDEFG/123456789012345678/abcdefABCDEF1234'));
+  assert.ok(!validSlackWebhook('https://hooks.slack.com.evil.com/triggers/T01/123/abc'));
+  assert.ok(!validSlackWebhook('https://hooks.slack.com/triggers/../../x'));
+
+  const input = { cwd: '/tmp/p', agent: 'claude', prompt: 'hi', cron: '0 9 * * *' };
+  assert.throws(() => cleanSchedule({ ...input, slackWebhook: discord }, null, 1000, 'id'), /Slack/);
+  const both = cleanSchedule({ ...input, discordWebhook: discord, slackWebhook: slack, discordEnabled: false, slackEnabled: true }, null, 1000, 'id');
+  assert.deepEqual(notifyTargets(both), { discord: undefined, slack });
+  // Saved before the toggles: a set URL counts as on.
+  assert.deepEqual(notifyTargets(cleanSchedule({ ...input, discordWebhook: discord }, null, 1000, 'id')), { discord, slack: undefined });
+  // Switched off, the URL is kept.
+  assert.equal(cleanSchedule({ slackEnabled: false }, both, 2000, 'id').slackWebhook, slack);
+
+  const t = new Date(2026, 11, 15, 9, 5).getTime();
+  assert.deepEqual(slackVars('주간보고', 'done', t, '끝났습니다'), [{ title: '✅ 작업 완료', date: '2026.12.15 09.05', sc_title: '주간보고', content: '끝났습니다' }]);
+  assert.equal(slackVars('x', 'start', t, '  ')[0].content, '-');
+
+  const long = Array.from({ length: 120 }, (_, i) => `${i} ${'가'.repeat(40)}`).join('\n');
+  const parts = slackVars('x', 'done', t, long);
+  assert.ok(parts.length > 1 && parts.every((p) => p.content.length <= 1900));
+  assert.equal(parts[0].title, `✅ 작업 완료 (1/${parts.length})`);
+  assert.equal(parts.map((p) => p.content).join('\n'), long);
+  // Cut at a line break, and never inside a surrogate pair.
+  assert.ok(parts[0].content.endsWith('가'));
+  assert.ok(splitText('😀'.repeat(1000), 1901).every((p) => !/[\uD800-\uDBFF]$/.test(p)));
+  // A runaway answer is cut after five parts.
+  const capped = splitText('a'.repeat(20000));
+  assert.equal(capped.length, 5);
+  assert.ok(capped[4].endsWith('…(생략)') && capped[4].length <= 1900);
+
+  let sent: { url: string; body: unknown } | null = null;
+  await sendSlack(slack, parts[0], async (u, init) => { sent = { url: u, body: JSON.parse(init.body) }; return { ok: true, status: 200 }; });
+  assert.deepEqual(sent, { url: slack, body: parts[0] });
+  await assert.rejects(sendSlack(slack, {}, async () => ({ ok: false, status: 400 })), /Slack answered 400/);
+  await assert.rejects(sendSlack(discord, {}, async () => ({ ok: true, status: 200 })), /Not a Slack/);
+});

@@ -3,6 +3,7 @@ import type { AgentId, PermissionModeId } from './agents/types.js';
 // The parser is shared with the Tools > Cron page; it has no imports, so the server can compile it too.
 import { nextRuns, parseCron } from '../web/src/lib/toolbox/cron.js';
 import { NOTICE_RULE, stamp, validWebhook } from './remote/notify.js';
+import { splitText, validSlackWebhook } from './slack.js';
 
 /**
  * Scheduled agent runs: a skill and/or prompt sent to a fresh session in a project on a cron schedule.
@@ -35,6 +36,11 @@ export interface Schedule {
   power: PowerMode;
   /** Discord webhook that gets a message when a run starts, finishes or stops; empty for none. */
   discordWebhook?: string;
+  /** The Discord / Slack toggles; absent (schedules saved before the toggles) counts as on when a URL is set. */
+  discordEnabled?: boolean;
+  /** Slack workflow webhook, posted the variables title · date · sc_title · content (slackVars). */
+  slackWebhook?: string;
+  slackEnabled?: boolean;
   createdAt: number;
   /** Occurrences at or before this time have been handled (run, missed or skipped). */
   cursor: number;
@@ -145,10 +151,16 @@ export function cleanSchedule(body: unknown, prev: Schedule | null, now: number,
   const model = str('model', 200).trim() || undefined;
   const discordWebhook = str('discordWebhook', 500).trim() || undefined;
   if (discordWebhook && !validWebhook(discordWebhook)) throw new ScheduleError('Enter a Discord webhook URL (https://discord.com/api/webhooks/...)');
+  const slackWebhook = str('slackWebhook', 500).trim() || undefined;
+  if (slackWebhook && !validSlackWebhook(slackWebhook)) throw new ScheduleError('Enter a Slack workflow webhook URL (https://hooks.slack.com/triggers/...)');
+  const flag = (k: string) => (typeof b[k] === 'boolean' ? b[k] as boolean : undefined);
+  const discordEnabled = flag('discordEnabled');
+  const slackEnabled = flag('slackEnabled');
   const name = str('name', 80).trim() || (skill ? `/${skill}` : prompt.trim().split('\n')[0].slice(0, 40));
   const rescheduled = !prev || prev.cron !== cron || (!prev.enabled && enabled);
   return {
-    id, name, cwd, agent, skill, prompt, cron, resumeSessionId, resumeTitle, permissionMode, model, enabled, graceMinutes, power, discordWebhook,
+    id, name, cwd, agent, skill, prompt, cron, resumeSessionId, resumeTitle, permissionMode, model, enabled, graceMinutes, power,
+    discordWebhook, discordEnabled, slackWebhook, slackEnabled,
     createdAt: prev?.createdAt ?? now,
     cursor: rescheduled ? now : prev.cursor,
   };
@@ -162,4 +174,30 @@ const NOTICE_ICON: Record<RunNotice, string> = { start: '🟢', done: '✅', sto
 export function discordMessage(name: string, notice: RunNotice, at: number): string {
   const label = NOTICE_LABEL[notice];
   return `⏰ [Vibrato Scheduler]\n\n작업이름: ${name}\n작업 여부: ${NOTICE_ICON[notice]} ${label}\n작업 ${label} 시간: ${stamp(at)}\n${NOTICE_RULE}`;
+}
+
+/** Whether a run notice goes to Discord / Slack: a URL is set and its toggle is not off. */
+export function notifyTargets(s: Pick<Schedule, 'discordWebhook' | 'discordEnabled' | 'slackWebhook' | 'slackEnabled'>) {
+  return {
+    discord: s.discordEnabled !== false ? s.discordWebhook : undefined,
+    slack: s.slackEnabled !== false ? s.slackWebhook : undefined,
+  };
+}
+
+const SLACK_TITLE: Record<RunNotice, string> = { start: '🟢 작업 시작', done: '✅ 작업 완료', stop: '🔴 작업 중지' };
+
+/**
+ * The Slack workflow variables for a run event: one set per part when the content is long
+ * (each part's title gets "(1/3)"), so no message passes the chat length limit.
+ * date is YYYY.MM.DD HH.MM in the server's local zone.
+ */
+export function slackVars(name: string, notice: RunNotice, at: number, content: string): Record<string, string>[] {
+  const parts = splitText(content);
+  const date = stamp(at).replace(':', '.');
+  return parts.map((part, i) => ({
+    title: parts.length > 1 ? `${SLACK_TITLE[notice]} (${i + 1}/${parts.length})` : SLACK_TITLE[notice],
+    date,
+    sc_title: name,
+    content: part || '-',
+  }));
 }
