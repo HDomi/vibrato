@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t, useLang } from '../../lib/i18n';
 import {
-  keepGoing, MERGE_GOAL, MERGE_SIZES, newMerge, settle, slide, topTile, type MergeDir, type MergeSize, type MergeState, type MergeTile,
+  MERGE_SIZES, newMerge, settle, slide, topTile, type MergeDir, type MergeSize, type MergeState, type MergeTile,
 } from '../../lib/term/games/merge';
 import { Kbd } from './text';
 import type { BodyProps } from './TermPanes';
@@ -19,6 +19,10 @@ const bestKey = (n: MergeSize) => `vibe.game.merge.best.${n}`;
 const readSize = (): MergeSize => { try { const v = Number(localStorage.getItem(SIZE_KEY)); return (MERGE_SIZES as readonly number[]).includes(v) ? v as MergeSize : 4; } catch { return 4; } };
 const readBest = (n: MergeSize) => { try { return Number(localStorage.getItem(bestKey(n))) || 0; } catch { return 0; } };
 const readBests = () => Object.fromEntries(MERGE_SIZES.map((n) => [n, readBest(n)])) as Record<MergeSize, number>;
+/** The biggest tile ever made on each board. */
+const tileKey = (n: MergeSize) => `vibe.game.merge.tile.${n}`;
+const readTile = (n: MergeSize) => { try { return Number(localStorage.getItem(tileKey(n))) || 0; } catch { return 0; } };
+const readTiles = () => Object.fromEntries(MERGE_SIZES.map((n) => [n, readTile(n)])) as Record<MergeSize, number>;
 
 const KEYS: Record<string, MergeDir> = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
@@ -65,6 +69,7 @@ export function MergeGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
   const measure = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState<MergeSize>(readSize);
   const [bests, setBests] = useState(readBests);
+  const [tops, setTops] = useState(readTiles);
   const [phase, setPhase] = useState<'menu' | 'play'>('menu');
   const [game, setGame] = useState<MergeState | null>(null);
   const prev = useRef<MergeState | null>(null);
@@ -116,6 +121,10 @@ export function MergeGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
       setBests(readBests());
       setNewBest(true);
     }
+    if (topTile(next) > readTile(next.size)) {
+      try { localStorage.setItem(tileKey(next.size), String(topTile(next))); } catch { /* ignore */ }
+      setTops(readTiles());
+    }
   };
   const undo = () => {
     if (!prev.current) return;
@@ -137,7 +146,6 @@ export function MergeGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
       return;
     }
     if (k === 'Escape') setPhase('menu');
-    else if (game.state === 'won' && (k === 'Enter' || k === ' ')) setGame(keepGoing(settle(game)));
     else if (game.state === 'over' && (k === 'Enter' || k === ' ')) start(game.size);
     else if (k === 'n' || k === 'N') start(game.size);
     else if (k === 'u' || k === 'U' || k === 'z' || k === 'Z' || k === 'Backspace') undo();
@@ -190,7 +198,7 @@ export function MergeGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
                   onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); pick(s); box.current?.focus(); }} onDoubleClick={() => start(s)}>
                   <span className={s === size ? 'term-accent' : 'term-dim'}>{s === size ? '>' : ' '} {i + 1}</span>
                   <span className="w-12">{s}×{s}</span>
-                  <span className="term-dim w-36">{t('term.game.merge.goal', { n: MERGE_GOAL[s] })}</span>
+                  <span className="term-dim w-28">{t('term.game.merge.top', { n: tops[s] })}</span>
                   <span className="term-dim">{t('term.game.best')} {bests[s]}</span>
                 </div>
               ))}
@@ -205,16 +213,10 @@ export function MergeGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
               {cur.state !== 'play' && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center">
                   <div className="px-2 py-1 bg-[var(--term-bg)]">
-                    {cur.state === 'won'
-                      ? <div className="term-ok">== {MERGE_GOAL[cur.size]} ==</div>
-                      : <div className="term-err">== GAME OVER ==</div>}
+                    <div className="term-err">== GAME OVER ==</div>
                     <div>{t('term.game.score')} <span className="term-accent">{cur.score}</span>{newBest ? <span className="term-ok"> {t('term.game.newBest')}</span> : null}</div>
-                    <div className="mt-1">
-                      {cur.state === 'won'
-                        ? <><Kbd>↩</Kbd> {t('term.game.merge.keepGoing')}  <Kbd>N</Kbd> {t('term.game.mine.new')}</>
-                        : <><Kbd>↩</Kbd> {t('term.game.again')}  <Kbd>U</Kbd> {t('term.game.merge.undo')}</>}
-                      {'  '}<Kbd>Esc</Kbd> {t('term.game.menu')}
-                    </div>
+                    <div>{t('term.game.merge.top', { n: topTile(cur) })}</div>
+                    <div className="mt-1"><Kbd>↩</Kbd> {t('term.game.again')}  <Kbd>U</Kbd> {t('term.game.merge.undo')}  <Kbd>Esc</Kbd> {t('term.game.menu')}</div>
                   </div>
                 </div>
               )}

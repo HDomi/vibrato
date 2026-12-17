@@ -3,8 +3,8 @@
  *
  * A move slides every tile as far as it goes in one direction; two equal tiles that meet join into one of twice the
  * value (a tile joins once per move) and the new value is added to the score. Every move that changes the board adds
- * a 2 (or, one time in ten, a 4) on a random empty cell. Reaching the board's goal tile wins, and play may go on after
- * that; a full board with no equal neighbours ends the game. Boards are 4x4, 5x5 or 6x6; bigger boards aim higher.
+ * a 2 (or, one time in ten, a 4) on a random empty cell. There is no goal: tiles grow as far as they can, and the game
+ * ends only when a full board has no equal neighbours left. Boards are 4x4, 5x5 or 6x6.
  *
  * Every tile keeps an id across moves so a window can animate it: after a move `tiles` holds each tile at its new
  * cell, the two tiles of a join marked `gone` (they slide onto the cell, then vanish) and the joined and new tiles
@@ -15,9 +15,6 @@ export const MERGE_SIZES = [4, 5, 6] as const;
 export type MergeSize = (typeof MERGE_SIZES)[number];
 
 export type MergeDir = 'up' | 'down' | 'left' | 'right';
-
-/** The tile that wins on each board. */
-export const MERGE_GOAL: Record<MergeSize, number> = { 4: 2048, 5: 4096, 6: 8192 };
 
 export interface MergeTile {
   id: number;
@@ -38,15 +35,13 @@ export interface MergeState {
   nextId: number;
   score: number;
   moves: number;
-  /** 'won' stops play once at the goal tile; `keepGoing` returns to 'play' for good. */
-  state: 'play' | 'won' | 'over';
-  /** True once the goal was reached. */
-  reached: boolean;
+  /** 'over' once no move can change the board. */
+  state: 'play' | 'over';
 }
 
 /** A board with two starting tiles. */
 export function newMerge(size: MergeSize, rng: () => number = Math.random): MergeState {
-  let s: MergeState = { size, cells: new Array(size * size).fill(0), tiles: [], nextId: 1, score: 0, moves: 0, state: 'play', reached: false };
+  let s: MergeState = { size, cells: new Array(size * size).fill(0), tiles: [], nextId: 1, score: 0, moves: 0, state: 'play' };
   s = addTile(s, rng);
   return addTile(s, rng);
 }
@@ -148,14 +143,7 @@ export function slide(s: MergeState, dir: MergeDir, rng: () => number = Math.ran
   }
   if (!moved) return s;
   const next = addTile({ ...s, cells, tiles, nextId, score: s.score + gained, moves: s.moves + 1 }, rng);
-  const reachedNow = !s.reached && topTile(next) >= MERGE_GOAL[s.size];
-  return { ...next, reached: s.reached || reachedNow, state: reachedNow ? 'won' : isStuck(s.size, next.cells) ? 'over' : 'play' };
-}
-
-/** Goes on playing after the goal tile (or ends it when the board is already stuck). */
-export function keepGoing(s: MergeState): MergeState {
-  if (s.state !== 'won') return s;
-  return { ...s, state: isStuck(s.size, s.cells) ? 'over' : 'play' };
+  return { ...next, state: isStuck(s.size, next.cells) ? 'over' : 'play' };
 }
 
 /** The biggest tile on the board. */

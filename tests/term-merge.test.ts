@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isStuck, keepGoing, lines, MERGE_GOAL, MERGE_SIZES, newMerge, settle, slide, slideLine, type MergeSize, type MergeState,
+  isStuck, lines, MERGE_SIZES, newMerge, slide, slideLine, type MergeSize, type MergeState,
 } from '../web/src/lib/term/games/merge.ts';
 
 /** A board from rows of values (0 empty), every tile settled with ids in reading order. */
@@ -9,7 +9,7 @@ function board(rows: number[][], extra: Partial<MergeState> = {}): MergeState {
   const size = rows.length as MergeSize;
   const cells = rows.flat();
   const tiles = cells.flatMap((v, at) => (v ? [{ id: at + 1, v, at }] : []));
-  return { size, cells, tiles, nextId: cells.length + 1, score: 0, moves: 0, state: 'play', reached: false, ...extra };
+  return { size, cells, tiles, nextId: cells.length + 1, score: 0, moves: 0, state: 'play', ...extra };
 }
 
 /** A random source that always picks the first empty cell and a 2 (addTile asks for the cell, then the value). */
@@ -69,23 +69,14 @@ test('merge: a move that changes nothing returns the same state and adds no tile
   assert.notEqual(slide(s, 'right', first()), s);
 });
 
-test('merge: reaching the goal wins once; keep going plays on without winning again', () => {
-  const g = MERGE_GOAL[4] / 2;
-  const s = board([[g, g, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 2]]);
-  const won = slide(s, 'left', first());
-  assert.equal(won.state, 'won');
-  assert.equal(won.reached, true);
-  assert.equal(slide(won, 'right', first()), won);
-  const on = keepGoing(settle(won));
-  assert.equal(on.state, 'play');
-  const again = slide(on, 'right', first());
-  assert.equal(again.state, 'play');
-});
-
-test('merge: bigger boards aim higher', () => {
-  assert.deepEqual(MERGE_GOAL, { 4: 2048, 5: 4096, 6: 8192 });
-  const s = board([[1024, 1024, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]);
-  assert.equal(slide(s, 'left', first()).state, 'play');
+test('merge: there is no goal: tiles keep growing past 2048 on every board', () => {
+  for (const big of [2048, 4096, 8192]) {
+    const s = board([[big, big, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 2]]);
+    const n = slide(s, 'left', first());
+    assert.equal(n.state, 'play');
+    assert.equal(n.cells[0], big * 2);
+    assert.equal(slide(n, 'right', first()).state, 'play');
+  }
 });
 
 test('merge: a full board with no equal neighbours is over', () => {
