@@ -377,6 +377,16 @@ select {
 .term-ok { color: var(--term-ok); }
 .term-err { color: var(--term-err); }
 .term-sel { background: var(--term-sel); }
+/* `game merge`: tiles slide to their new cell, the two tiles of a join vanish under the joined one as it pops,
+   a new tile fades in once the slide is over. */
+.merge-tile { transition: transform 110ms ease-out; }
+@keyframes merge-pop { 0% { transform: scale(.8); opacity: 0; } 55% { transform: scale(1.14); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes merge-spawn { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes merge-gone { to { opacity: 0; } }
+.merge-pop { animation: merge-pop 150ms ease-out 90ms both; }
+.merge-spawn { animation: merge-spawn 140ms ease-out 110ms both; }
+.merge-gone { animation: merge-gone 1ms linear 110ms forwards; }
+@media (prefers-reduced-motion: reduce) { .merge-tile { transition: none; } .merge-pop, .merge-spawn { animation: none; } .merge-gone { animation: none; opacity: 0; } }
 .term-input { background: transparent; color: var(--term-fg); caret-color: var(--term-accent); outline: none; font: inherit; }
 .term-input::placeholder { color: var(--term-dim); }
 /* A key as a square keycap: thin frame, a heavier bottom edge, the terminal's own colors. */
