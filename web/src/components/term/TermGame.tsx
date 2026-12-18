@@ -6,6 +6,7 @@ import type { BodyProps } from './TermPanes';
 import { BlockGame } from './TermBlock';
 import { MergeGame } from './TermMerge';
 import { MineGame } from './TermMine';
+import { PuzzleGame } from './TermPuzzle';
 import { SnakeGame } from './TermSnake';
 import { SpiderGame } from './TermSpider';
 
@@ -44,7 +45,7 @@ const BURST: [string, string, string][] = [
  */
 /** `game <name>`: the game the window was opened with. */
 export function GameBody(props: BodyProps) {
-  return props.pane.arg === 'mine' ? <MineGame {...props} /> : props.pane.arg === 'snake' ? <SnakeGame {...props} /> : props.pane.arg === 'spider' ? <SpiderGame {...props} /> : props.pane.arg === 'merge' ? <MergeGame {...props} /> : props.pane.arg === 'block' ? <BlockGame {...props} /> : <LangGame {...props} />;
+  return props.pane.arg === 'mine' ? <MineGame {...props} /> : props.pane.arg === 'snake' ? <SnakeGame {...props} /> : props.pane.arg === 'spider' ? <SpiderGame {...props} /> : props.pane.arg === 'merge' ? <MergeGame {...props} /> : props.pane.arg === 'block' ? <BlockGame {...props} /> : props.pane.arg === 'puzzle' ? <PuzzleGame {...props} /> : <LangGame {...props} />;
 }
 
 function LangGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
