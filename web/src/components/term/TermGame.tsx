@@ -3,6 +3,7 @@ import { t, useLang } from '../../lib/i18n';
 import { cellWidth, DIFFICULTIES, level, MAX_MISSES, newGame, pace, step, typeWord, type Difficulty, type LangState } from '../../lib/term/games/lang';
 import { Kbd } from './text';
 import type { BodyProps } from './TermPanes';
+import { BlockGame } from './TermBlock';
 import { MergeGame } from './TermMerge';
 import { MineGame } from './TermMine';
 import { SnakeGame } from './TermSnake';
@@ -43,7 +44,7 @@ const BURST: [string, string, string][] = [
  */
 /** `game <name>`: the game the window was opened with. */
 export function GameBody(props: BodyProps) {
-  return props.pane.arg === 'mine' ? <MineGame {...props} /> : props.pane.arg === 'snake' ? <SnakeGame {...props} /> : props.pane.arg === 'spider' ? <SpiderGame {...props} /> : props.pane.arg === 'merge' ? <MergeGame {...props} /> : <LangGame {...props} />;
+  return props.pane.arg === 'mine' ? <MineGame {...props} /> : props.pane.arg === 'snake' ? <SnakeGame {...props} /> : props.pane.arg === 'spider' ? <SpiderGame {...props} /> : props.pane.arg === 'merge' ? <MergeGame {...props} /> : props.pane.arg === 'block' ? <BlockGame {...props} /> : <LangGame {...props} />;
 }
 
 function LangGame({ pane, env, focused, focusTick, cmd }: BodyProps) {
