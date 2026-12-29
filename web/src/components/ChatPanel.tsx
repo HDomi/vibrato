@@ -794,7 +794,7 @@ export default function ChatPanel({ cwd, scope = 'folder', session, onStart, onS
         }}
         onStop={onInterrupt} onMode={onMode} pendingAttachments={pendingAttachments} onConsumeAttachments={onConsumeAttachments}
         background={background} onFocusSession={onFocusSession}
-        tasks={session.tasks} taskRootLabel={displayTitle(session, 24) ?? (session.agent === 'codex' ? 'Codex' : 'Claude')} taskRootSub={session.agentSessionId?.slice(0, 8)} onShowTaskCard={showToolCard} onStopTask={session.agent === 'claude' ? onStopTask : undefined} />
+        tasks={session.tasks} taskRootLabel={displayTitle(session, 24) ?? (session.agent === 'codex' ? 'Codex' : 'Claude')} taskRootSub={session.agentSessionId?.slice(0, 8)} onShowTaskCard={showToolCard} onStopTask={onStopTask} />
       {slash?.kind === 'mcp' && <McpManagerDialog sessionId={session.id} onClose={() => setSlash(null)} onOpenTerminal={() => { setSlash(null); openTerminal('/mcp'); }} />}
       {slash?.kind === 'model' && <ModelChoiceDialog value={session.model ?? null} onPick={onModel} onClose={() => setSlash(null)} />}
       {slash?.kind === 'effort' && (

@@ -64,6 +64,8 @@ export interface TaskInfo {
   background?: boolean;
   /** Housekeeping tasks the CLI asks hosts to keep out of activity indicators. */
   ambient?: boolean;
+  /** Left running outside the CLI (`&`, nohup) and found by Vibrato (server/detached.ts): the agent does not wait for it. */
+  detached?: boolean;
   startedAt: number;
   endedAt?: number;
   usage?: { totalTokens: number; toolUses: number; durationMs: number };

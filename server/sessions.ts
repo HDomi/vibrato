@@ -13,6 +13,7 @@ import { changedFiles, repoRelative, snapshot, type Snapshot } from './turns.js'
 import type { RemoteSessionSummary } from './remote/protocol.cjs';
 import { forgetCodexThreads, isCompactSummary, listHistory } from './history.js';
 import { FEATURES } from './os/features.js';
+import { DetachedCommands, isDetachedTask } from './detached.js';
 
 const BUFFER_LIMIT = 5000;
 const BUFFER_BYTES = 16 * 1024 * 1024;
@@ -119,6 +120,8 @@ interface Entry {
   /** Files the session's own edit tools touched this turn, and whether it ran shell commands (which can touch anything). */
   turnPaths: Set<string>;
   turnShell: boolean;
+  /** It has run a shell command at some point, so it may have left one running (detached.ts). */
+  ranShell?: boolean;
   /** MCP token of the session (browserMcp.ts): its plan ledger is cleared when a new turn starts. */
   planToken?: string;
   /** Sends are serialized: a message waiting for its snapshot must not be overtaken by the next one. */
@@ -136,6 +139,10 @@ export class SessionRegistry {
   private entries = new Map<string, Entry>();
   private closing = false;
   private changeListeners = new Set<() => void>();
+  private detached = new DetachedCommands(
+    () => [...this.entries.values()].filter((e) => e.ranShell && !e.closed).map((e) => e.session.id),
+    (id, task) => { const e = this.entries.get(id); if (e && !e.closed) this.broadcast(e, { kind: 'task', task }); },
+  );
   private reaper: NodeJS.Timeout = setInterval(() => void this.reap(), REAP_EVERY_MS);
 
   constructor() { this.reaper.unref(); }
@@ -256,13 +263,23 @@ export class SessionRegistry {
   async closeAll() {
     this.closing = true;
     clearInterval(this.reaper);
+    this.detached.close();
     await Promise.allSettled([...this.entries.keys()].map((id) => this.close(id)));
+  }
+
+  /** Stop one task: a detached command by its processes, anything else through the CLI. */
+  async stopTask(id: string, taskId: string) {
+    const s = must(this, id);
+    if (isDetachedTask(taskId)) return this.detached.stop(id, taskId);
+    if (!s.stopTask) throw new Error('This agent cannot stop tasks.');
+    await s.stopTask(taskId);
   }
 
   async close(id: string) {
     const e = this.entries.get(id);
     if (!e) return;
     this.entries.delete(id);
+    this.detached.forget(id);
     e.verifying?.cancel();
     this.changed();
     await e.session.close();
@@ -353,6 +370,9 @@ export class SessionRegistry {
   }
 
   private broadcast(e: Entry, event: AgentEvent) {
+    if (event.kind === 'tool.start' && event.name === 'Bash') e.ranShell = true;
+    // The CLI restarted and clients drop their task list; detached commands live on, so the next scan reports them again.
+    if (event.kind === 'task.reset') this.detached.forget(e.session.id);
     if (event.kind === 'user' && e.pendingRemote) { event = { ...event, remote: e.pendingRemote }; e.pendingRemote = undefined; }
     const msg: ServerMessage = { sessionId: e.session.id, seq: ++e.seq, ts: Date.now(), event };
     e.lastActivity = msg.ts;
@@ -497,9 +517,7 @@ async function handle(cmd: ClientCommand, ws: WebSocket, registry: SessionRegist
       return;
     }
     case 'session.stopTask': {
-      const s = must(registry, cmd.sessionId);
-      if (!s.stopTask) throw new Error('This agent cannot stop tasks.');
-      await s.stopTask(cmd.taskId);
+      await registry.stopTask(cmd.sessionId, cmd.taskId);
       return;
     }
     case 'session.mode':

@@ -357,7 +357,7 @@ export default function Composer({ cwd, agent, disabled, running, mode, commands
             <input type="file" multiple className="hidden" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
           </label>
           {uploading && <span className="text-xs text-zinc-500">{t('composer.uploading')}</span>}
-          {tasks && <TaskChips tasks={tasks} rootLabel={taskRootLabel ?? (agent === 'codex' ? 'Codex' : 'Claude')} rootSub={taskRootSub} onShowCard={onShowTaskCard} onStopTask={onStopTask} />}
+          {tasks && <TaskChips tasks={tasks} rootLabel={taskRootLabel ?? (agent === 'codex' ? 'Codex' : 'Claude')} rootSub={taskRootSub} onShowCard={onShowTaskCard} onStopTask={onStopTask} detachedOnly={agent === 'codex'} />}
           {background.length > 0 && (
             <div className="flex items-center gap-1 min-w-0 overflow-hidden" title={t('composer.backgroundTitle', { n: background.length })}>
               {background.slice(0, MAX_BACKGROUND_CHIPS).map((b) => (

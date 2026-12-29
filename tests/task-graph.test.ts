@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { liveTasks, reduceEvent, type ChatSession } from '../web/src/lib/chatStore';
+import { isWorking, liveTasks, reduceEvent, type ChatSession } from '../web/src/lib/chatStore';
 import { layoutTaskTree, NODE_H, NODE_W, ROOT_ID, shortTokens, splitTasks, taskKind, visibleTasks } from '../web/src/lib/taskGraph';
 import type { TaskInfo } from '../web/src/lib/agent';
 
@@ -72,4 +72,10 @@ test('the graph hides completed tasks but keeps failed ones and parents of anyth
     task('loop2', { parentId: 'loop1', status: 'completed' }),
   ];
   assert.deepEqual(visibleTasks(list).map((t) => t.id), ['p1', 'c1', 'f', 's', 'p3', 'c3', 'g3']);
+});
+
+test('a detached command does not keep its session busy; a task the CLI waits for does', () => {
+  const at = (x: TaskInfo) => ({ status: 'idle' as const, tasks: { [x.id]: x } });
+  assert.equal(isWorking(at(task('dev', { type: 'local_bash', detached: true }))), false);
+  assert.equal(isWorking(at(task('build', { type: 'local_bash' }))), true);
 });

@@ -12,8 +12,10 @@ interface Props {
   rootSub?: string;
   /** Scroll the transcript to the tool card that started a task. */
   onShowCard?: (toolUseId: string) => void;
-  /** Kill one running task; the CLI reports it back as 'stopped'. Absent for agents that cannot. */
+  /** Kill one running task; the CLI reports it back as 'stopped'. */
   onStopTask?: (taskId: string) => void;
+  /** Codex cannot stop its own tasks; only commands Vibrato found itself (`detached`) can be stopped. */
+  detachedOnly?: boolean;
 }
 
 const STATUS_BORDER: Record<TaskStatus, string> = {
@@ -42,7 +44,7 @@ function elapsedLabel(ms: number): string {
  * relation graph: this session at the top, every task it spawned below (nested when a subagent
  * spawned its own); a node shows its details.
  */
-export default function TaskChips({ tasks, rootLabel, rootSub, onShowCard, onStopTask }: Props) {
+export default function TaskChips({ tasks, rootLabel, rootSub, onShowCard, onStopTask, detachedOnly }: Props) {
   useLang();
   const live = useMemo(() => liveTasks({ tasks }), [tasks]);
   const { agents, commands } = useMemo(() => splitTasks(live), [live]);
@@ -80,12 +82,12 @@ export default function TaskChips({ tasks, rootLabel, rootSub, onShowCard, onSto
           <span className="truncate">{t('tasks.chipDone', { n: finished })}</span>
         </button>
       )}
-      {open && <TaskGraphPopover tasks={tasks ?? {}} selected={open} onSelect={setOpen} onClose={() => setOpen(null)} rootLabel={rootLabel} rootSub={rootSub} onShowCard={onShowCard} onStopTask={onStopTask} startWithDone={!live.length} />}
+      {open && <TaskGraphPopover tasks={tasks ?? {}} selected={open} onSelect={setOpen} onClose={() => setOpen(null)} rootLabel={rootLabel} rootSub={rootSub} onShowCard={onShowCard} onStopTask={onStopTask} detachedOnly={detachedOnly} startWithDone={!live.length} />}
     </div>
   );
 }
 
-function TaskGraphPopover({ tasks, selected, onSelect, onClose, rootLabel, rootSub, onShowCard, onStopTask, startWithDone = false }: { tasks: Record<string, TaskInfo>; selected: string; onSelect: (id: string) => void; onClose: () => void; rootLabel: string; rootSub?: string; onShowCard?: (id: string) => void; onStopTask?: (id: string) => void; startWithDone?: boolean }) {
+function TaskGraphPopover({ tasks, selected, onSelect, onClose, rootLabel, rootSub, onShowCard, onStopTask, detachedOnly = false, startWithDone = false }: { tasks: Record<string, TaskInfo>; selected: string; onSelect: (id: string) => void; onClose: () => void; rootLabel: string; rootSub?: string; onShowCard?: (id: string) => void; onStopTask?: (id: string) => void; detachedOnly?: boolean; startWithDone?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const all = useMemo(() => Object.values(tasks).filter((x) => !x.ambient), [tasks]);
   // Completed tasks leave the graph (a parent stays while a child is still shown) unless finished ones are asked for.
@@ -97,6 +99,8 @@ function TaskGraphPopover({ tasks, selected, onSelect, onClose, rootLabel, rootS
   const layout = useMemo(() => layoutTaskTree(list), [shape]); // eslint-disable-line react-hooks/exhaustive-deps
   const runningList = all.filter((x) => x.status === 'running');
   const running = runningList.length;
+  const canStop = (x: TaskInfo) => !!onStopTask && (!detachedOnly || !!x.detached);
+  const stoppable = runningList.filter(canStop);
   const hidden = all.length - list.length;
   // Ids we asked to stop; shown as "stopping" until the CLI reports them stopped.
   const [stopping, setStopping] = useState<Set<string>>(() => new Set());
@@ -106,9 +110,9 @@ function TaskGraphPopover({ tasks, selected, onSelect, onClose, rootLabel, rootS
     onStopTask(task.id);
   };
   const stopAll = () => {
-    if (!onStopTask || !running || !window.confirm(t('tasks.stopAllConfirm', { n: running }))) return;
-    setStopping((s) => { const n = new Set(s); for (const x of runningList) n.add(x.id); return n; });
-    for (const x of runningList) onStopTask(x.id);
+    if (!onStopTask || !stoppable.length || !window.confirm(t('tasks.stopAllConfirm', { n: stoppable.length }))) return;
+    setStopping((s) => { const n = new Set(s); for (const x of stoppable) n.add(x.id); return n; });
+    for (const x of stoppable) onStopTask(x.id);
   };
   // Close on a click outside or Escape. Registered once: `onClose` is a new closure on every parent render.
   const close = useEvent(onClose);
@@ -135,8 +139,8 @@ function TaskGraphPopover({ tasks, selected, onSelect, onClose, rootLabel, rootS
             <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />{t('tasks.showDone')}
           </label>
         )}
-        {onStopTask && running > 1 && (
-          <button className="rounded-md px-2 py-0.5 text-[11px] bg-red-500/15 text-red-200 hover:bg-red-500/25 disabled:opacity-40" disabled={runningList.every((x) => stopping.has(x.id))} onClick={stopAll}>{t('tasks.stopAll', { n: running })}</button>
+        {stoppable.length > 1 && (
+          <button className="rounded-md px-2 py-0.5 text-[11px] bg-red-500/15 text-red-200 hover:bg-red-500/25 disabled:opacity-40" disabled={stoppable.every((x) => stopping.has(x.id))} onClick={stopAll}>{t('tasks.stopAll', { n: stoppable.length })}</button>
         )}
         <button className="text-zinc-500 hover:text-zinc-200 px-1" onClick={onClose} aria-label={t('tasks.close')}>✕</button>
       </div>
@@ -145,7 +149,7 @@ function TaskGraphPopover({ tasks, selected, onSelect, onClose, rootLabel, rootS
       <div className="overflow-auto overscroll-contain max-h-[40vh] p-2 [contain:paint] [will-change:scroll-position]">
         <GraphCanvas layout={layout} selected={selected} onSelect={onSelect} rootLabel={rootLabel} rootSub={rootSub} />
       </div>
-      {sel && <TaskDetail sel={sel} tasks={tasks} rootLabel={rootLabel} stopping={stopping.has(sel.id)} onStop={onStopTask ? () => stopOne(sel) : undefined}
+      {sel && <TaskDetail sel={sel} tasks={tasks} rootLabel={rootLabel} stopping={stopping.has(sel.id)} onStop={canStop(sel) ? () => stopOne(sel) : undefined}
         onShowCard={onShowCard && sel.toolUseId ? () => { onShowCard(sel.toolUseId!); onClose(); } : undefined} />}
     </div>
   );

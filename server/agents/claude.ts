@@ -11,6 +11,7 @@ import { roleTag } from '../../web/src/lib/planDiff.js';
 import { textPlan } from '../../web/src/lib/textPlan.js';
 import { PLAN_REMINDER } from '../planInstructions.js';
 import { MCP_SERVER_NAME } from '../browserMcp.js';
+import { SESSION_ENV } from '../detached.js';
 import { tokenSum, turnCost } from './turnCost.js';
 import type { AgentEvent, AgentSession, AssistantBlock, Attachment, McpAction, McpResult, McpServerInfo, PermissionModeId, Question, RewindResult, TaskInfo } from './types.js';
 
@@ -147,7 +148,7 @@ export class ClaudeSession implements AgentSession {
       // A one-line "what it is doing" for running subagents every ~30s (task_progress.summary), off the subagent's own cache.
       agentProgressSummaries: true,
       abortController: this.abort,
-      env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'vibrato/0.1.0' },
+      env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'vibrato/0.1.0', [SESSION_ENV]: this.id },
       stderr: (data) => this.emit({ kind: 'log', text: data }),
       // Vibrato's own tools (the in-app browser the user is watching, the plan checklist) need no prompt for each call.
       canUseTool: (toolName, input, { suggestions, signal }) => toolName.startsWith(`mcp__${MCP_SERVER_NAME}__browser_`) || isPlanStepTool(toolName)

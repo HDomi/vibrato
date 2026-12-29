@@ -385,7 +385,7 @@ export function SessionBody({ pane, env, cmd, focusTick }: BodyProps) {
         }}
         onStop={act.interrupt} onMode={act.mode}
         tasks={host ? undefined : s.tasks} taskRootLabel={displayTitle(s, 24) ?? (s.agent === 'codex' ? 'Codex' : 'Claude')} taskRootSub={s.agentSessionId?.slice(0, 8)}
-        onStopTask={!host && s.agent === 'claude' ? (taskId) => env.S.stopTask(s.id, taskId) : undefined} />
+        onStopTask={!host ? (taskId) => env.S.stopTask(s.id, taskId) : undefined} />
     );
   return (
     <>

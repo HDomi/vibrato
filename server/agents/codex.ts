@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { saveToolImage } from '../attachments.js';
+import { SESSION_ENV } from '../detached.js';
 import type { AgentEvent, AgentSession, Attachment, PermissionModeId, Question, TaskInfo } from './types.js';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -27,9 +28,9 @@ class AppServerClient {
   onRequest: (id: number | string, method: string, params: Json) => void = () => {};
   onExit: (code: number | null) => void = () => {};
 
-  constructor(codexPath: string, cwd: string, extraArgs: string[] = []) {
+  constructor(codexPath: string, cwd: string, extraArgs: string[] = [], extraEnv: Record<string, string> = {}) {
     const start = startable(codexPath, ['app-server', '--listen', 'stdio://', ...extraArgs]);
-    this.proc = spawn(start.file, start.args, { cwd, env: process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    this.proc = spawn(start.file, start.args, { cwd, env: { ...process.env, ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const rl = createInterface({ input: this.proc.stdout! });
     // A codex CLI update can change message shapes; a TypeError in a handler must not take the server down.
     rl.on('line', (line) => {
@@ -159,7 +160,7 @@ export class CodexSession implements AgentSession {
   }
 
   private async boot() {
-    const c = new AppServerClient(this.opts.codexPath, this.cwd, this.opts.configArgs);
+    const c = new AppServerClient(this.opts.codexPath, this.cwd, this.opts.configArgs, { [SESSION_ENV]: this.id });
     this.client = c;
     c.onNotification = (m, p) => this.handleNotification(m, p);
     c.onRequest = (id, m, p) => this.handleRequest(id, m, p);

@@ -116,11 +116,12 @@ export function liveTasks(s: Pick<ChatSession, 'tasks'>): TaskInfo[] {
 
 /**
  * Whether a session is busy: its turn runs or compacts, or a subagent / background task it spawned
- * is still working after the turn ended. Drives the yellow dots on project icons and session tabs.
+ * is still working after the turn ended. A detached command (`npm run dev &`) does not count: the agent is not
+ * waiting for it and it may stay up for good. Drives the yellow dots on project icons and session tabs.
  */
 export function isWorking(s: Pick<ChatSession, 'status' | 'tasks'>): boolean {
   if (s.status === 'running' || s.status === 'compacting') return true;
-  return s.status !== 'closed' && liveTasks(s).length > 0;
+  return s.status !== 'closed' && liveTasks(s).some((t) => !t.detached);
 }
 
 /** Whether a session belongs to the project on screen: its folder, or a worktree started from it. */
