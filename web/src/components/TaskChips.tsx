@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { TaskInfo, TaskStatus } from '../lib/agent';
 import { liveTasks } from '../lib/chatStore';
-import { layoutTaskTree, NODE_H, NODE_W, ROOT_ID, shortTokens, taskKind, visibleTasks, type GraphLayout } from '../lib/taskGraph';
+import { layoutTaskTree, NODE_H, NODE_W, ROOT_ID, shortTokens, splitTasks, taskKind, visibleTasks, type GraphLayout } from '../lib/taskGraph';
 import { t, useLang } from '../lib/i18n';
 import { useEvent } from '../lib/useEvent';
 
@@ -37,13 +37,15 @@ function elapsedLabel(ms: number): string {
 }
 
 /**
- * One purple "subagents running" chip in the composer's toolbar while any subagent / background
- * task of this session is working. Clicking it opens the relation graph: this session at the top,
- * every task it spawned below (nested when a subagent spawned its own); a node shows its details.
+ * Chips in the composer's toolbar while something this session spawned is working: a purple one for
+ * subagents, a blue one for commands left running (a dev server, a build). Clicking one opens the
+ * relation graph: this session at the top, every task it spawned below (nested when a subagent
+ * spawned its own); a node shows its details.
  */
 export default function TaskChips({ tasks, rootLabel, rootSub, onShowCard, onStopTask }: Props) {
   useLang();
   const live = useMemo(() => liveTasks({ tasks }), [tasks]);
+  const { agents, commands } = useMemo(() => splitTasks(live), [live]);
   // Finished ones keep the graph reachable after everything is done (a quiet chip instead of the purple one).
   const finished = useMemo(() => Object.values(tasks ?? {}).filter((x) => !x.ambient && x.status !== 'running').length, [tasks]);
   const [open, setOpen] = useState<string | null>(null); // selected node id while the graph is open
@@ -51,16 +53,27 @@ export default function TaskChips({ tasks, rootLabel, rootSub, onShowCard, onSto
   return (
     // Not positioned on purpose: the popover's containing block is the composer box, so it pops
     // out above the whole composer instead of being clipped to the chip.
-    <div className="flex items-center min-w-0 shrink" data-task-chips="">
-      {live.length > 0 ? (
+    <div className="flex items-center gap-1 min-w-0 shrink" data-task-chips="">
+      {agents.length > 0 && (
         <button type="button" onClick={() => setOpen((cur) => (cur ? null : ROOT_ID))} data-task-chip=""
-          title={t('tasks.chipTitle', { n: live.length })}
+          title={t('tasks.chipTitle', { n: agents.length })}
           className={`flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] min-w-0 shrink hover:bg-violet-500/25 ${open ? 'bg-violet-500/30 text-violet-100' : 'bg-violet-500/15 text-violet-200'}`}>
           <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-violet-400 animate-pulse" />
           <span className="truncate">{t('tasks.chip')}</span>
-          <span className="shrink-0 text-violet-300/80 tabular-nums">{live.length}</span>
+          <span className="shrink-0 text-violet-300/80 tabular-nums">{agents.length}</span>
         </button>
-      ) : (
+      )}
+      {commands.length > 0 && (
+        // A single command opens with its details (what it runs, how long, stop) already showing.
+        <button type="button" onClick={() => setOpen((cur) => (cur ? null : commands.length === 1 ? commands[0].id : ROOT_ID))} data-task-chip="command"
+          title={`${t('tasks.commandChipTitle', { n: commands.length })}\n${commands.map((x) => x.description.split('\n')[0]).join('\n')}`}
+          className={`flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] min-w-0 shrink hover:bg-sky-500/25 ${open ? 'bg-sky-500/30 text-sky-100' : 'bg-sky-500/15 text-sky-200'}`}>
+          <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-sky-400 animate-pulse" />
+          <span className="truncate">{t('tasks.commandChip')}</span>
+          <span className="shrink-0 text-sky-300/80 tabular-nums">{commands.length}</span>
+        </button>
+      )}
+      {!live.length && (
         <button type="button" onClick={() => setOpen((cur) => (cur ? null : ROOT_ID))} data-task-chip="done" title={t('tasks.title')}
           className={`flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] min-w-0 shrink text-zinc-400 hover:bg-fill-2 ${open ? 'bg-fill-2 text-zinc-200' : 'bg-fill'}`}>
           <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-zinc-500" />

@@ -86,6 +86,16 @@ export function visibleTasks(tasks: TaskInfo[]): TaskInfo[] {
   return tasks.filter(shown);
 }
 
+/** A command left running (a dev server, a build, a watch) rather than an agent at work. */
+export function isCommandTask(t: Pick<TaskInfo, 'type'>): boolean {
+  return t.type === 'local_bash' || t.type === 'monitor';
+}
+
+/** Running work split for the indicators: subagents (and workflows) on one side, commands on the other. */
+export function splitTasks(tasks: TaskInfo[]): { agents: TaskInfo[]; commands: TaskInfo[] } {
+  return { agents: tasks.filter((t) => !isCommandTask(t)), commands: tasks.filter(isCommandTask) };
+}
+
 /** Short label for a chip or node: the agent type for subagents, else what kind of task it is. */
 export function taskKind(t: TaskInfo): string {
   if (t.subagentType) return t.subagentType;

@@ -5,7 +5,7 @@ import type { ChatItem } from '../../lib/chatStore';
 import { t, useLang } from '../../lib/i18n';
 import { buildPlan, liveTasksByTurn, noteLine, sharePlan, type PlanStep, type PlanTurn, type TurnTasks } from '../../lib/planView';
 import { subagentsIn } from '../../lib/subagents';
-import { shortTokens, taskKind } from '../../lib/taskGraph';
+import { shortTokens, splitTasks, taskKind } from '../../lib/taskGraph';
 import { useThrottled } from '../../lib/throttle';
 import { useClock } from '../../lib/clock';
 import { summarizeInput, STREAM_RENDER_MS } from '../ChatItems';
@@ -123,7 +123,9 @@ const TurnText = memo(function TurnText({ n, turn, cwd, live, remote, tasks, all
   const created = useCreatedFiles(turn, cwd);
   const done = turn.steps.filter((s) => s.status === 'completed').length;
   const total = turn.steps.length;
-  const agents = tasks?.all.length ?? 0;
+  const split = splitTasks(tasks?.all ?? []);
+  const agents = split.agents.length;
+  const commands = split.commands.length;
   const ended = turn.result ? (turn.result.ok ? 'done' : 'failed') : live ? (turn.pending.length ? 'waiting' : 'running') : total && done < total ? 'stopped' : null;
   const wrapping = live && total > 0 && done === total;
   const writing = wrapping && turn.hasResult && !!turn.answer;
@@ -140,6 +142,7 @@ const TurnText = memo(function TurnText({ n, turn, cwd, live, remote, tasks, all
   const right = (
     <>
       {agents > 0 && <span className="term-accent">{t('term.plan.agents', { n: agents })} · </span>}
+      {commands > 0 && <span className="term-accent">{t('plan.state.commands', { n: commands })} · </span>}
       {state && <span className={stateCls}>{t(`plan.state.${state}`)}</span>}
       {total > 0 && <span className="term-dim"> · {done}/{total}</span>}
     </>

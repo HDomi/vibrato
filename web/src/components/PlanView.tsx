@@ -8,8 +8,7 @@ import type { Role } from '../lib/planSet';
 import { RoleBar, RoleTag, StepFlow, TurnRevisions } from './RoleBar';
 import { SubagentLines } from './Subagents';
 import { subagentsIn } from '../lib/subagents';
-import { shortTokens } from '../lib/taskGraph';
-import { taskKind } from '../lib/taskGraph';
+import { shortTokens, splitTasks, taskKind } from '../lib/taskGraph';
 import { resolveLocal } from '../lib/localPath';
 import { ApprovalItem, QuestionItem, STREAM_RENDER_MS } from './ChatItems';
 import { useThrottled } from '../lib/throttle';
@@ -326,7 +325,10 @@ const TurnCard = memo(function TurnCard({ turn, live, tasks, allTasks, cwd, acti
   const done = turn.steps.filter((s) => s.status === 'completed').length;
   const total = turn.steps.length;
   // Subagents still running after the turn ended: the request is not over yet, so no "done" until they finish.
-  const agents = tasks?.all.length ?? 0;
+  // A command left running (a dev server) does not hold it back: it may stay up for good.
+  const split = splitTasks(tasks?.all ?? []);
+  const agents = split.agents.length;
+  const commands = split.commands.length;
   const ended = turn.result ? (turn.result.ok ? 'done' : 'failed') : live ? (turn.pending.length ? 'waiting' : 'running') : total && done < total ? 'stopped' : null;
   // Every step checked but the turn still going: the agent is writing its result (or wrapping up before it).
   const wrapping = live && total > 0 && done === total;
@@ -371,6 +373,12 @@ const TurnCard = memo(function TurnCard({ turn, live, tasks, allTasks, cwd, acti
           <span className="shrink-0 mt-0.5 flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] leading-4 bg-violet-500/15 text-violet-200" data-plan-agents="">
             <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse" />
             {t('plan.state.agents', { n: agents })}
+          </span>
+        )}
+        {commands > 0 && (
+          <span className="shrink-0 mt-0.5 flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] leading-4 bg-sky-500/15 text-sky-200" data-plan-commands="">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
+            {t('plan.state.commands', { n: commands })}
           </span>
         )}
         {state && (

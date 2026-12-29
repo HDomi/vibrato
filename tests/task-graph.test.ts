@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { liveTasks, reduceEvent, type ChatSession } from '../web/src/lib/chatStore';
-import { layoutTaskTree, NODE_H, NODE_W, ROOT_ID, shortTokens, taskKind, visibleTasks } from '../web/src/lib/taskGraph';
+import { layoutTaskTree, NODE_H, NODE_W, ROOT_ID, shortTokens, splitTasks, taskKind, visibleTasks } from '../web/src/lib/taskGraph';
 import type { TaskInfo } from '../web/src/lib/agent';
 
 const base: ChatSession = { id: 's', agent: 'claude', cwd: '/p', permissionMode: 'default', status: 'running', totalCostUsd: 0, lastSeq: 0, items: [] };
@@ -48,6 +48,12 @@ test('task labels and token counts stay short', () => {
   assert.equal(shortTokens(1234), '1.2k');
   assert.equal(shortTokens(35200), '35k');
   assert.equal(shortTokens(2_500_000), '2.5M');
+});
+
+test('commands left running are counted apart from subagents', () => {
+  const { agents, commands } = splitTasks([task('a'), task('dev', { subagentType: undefined, type: 'local_bash' }), task('w', { type: 'local_workflow' }), task('m', { type: 'monitor' })]);
+  assert.deepEqual(agents.map((t) => t.id), ['a', 'w']);
+  assert.deepEqual(commands.map((t) => t.id), ['dev', 'm']);
 });
 
 test('the graph hides completed tasks but keeps failed ones and parents of anything still shown', () => {
