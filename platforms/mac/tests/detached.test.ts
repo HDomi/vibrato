@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { DetachedCommands, findDetached, processTree } from '../server/detached';
+import { DetachedCommands, findDetached, processTree, scanDue } from '../server/detached';
 import { parseElapsed, parseProcesses } from '../server/os/processes';
 import { ClaudeSession } from '../server/agents/claude';
 import { CodexSession } from '../server/agents/codex';
@@ -26,6 +26,14 @@ test('ps output: tag from the environment part, elapsed time in every form', () 
   assert.equal(parseElapsed('00:07'), 7000);
   assert.equal(parseElapsed('01:02:03'), 3723000);
   assert.equal(parseElapsed('2-00:00:01'), 172801000);
+});
+
+test('scans run during a turn, rarely while a found command runs between turns, and otherwise not at all', () => {
+  assert.equal(scanDue(true, false, 10_000), true);
+  assert.equal(scanDue(true, true, 5_000), false);
+  assert.equal(scanDue(false, true, 30_000), false);
+  assert.equal(scanDue(false, true, 60_000), true);
+  assert.equal(scanDue(false, false, 3_600_000), false);
 });
 
 /** A stand-in CLI that leaves a nohup command behind, as an agent's Bash call would, and stays up itself. */

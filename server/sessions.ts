@@ -142,6 +142,7 @@ export class SessionRegistry {
   private detached = new DetachedCommands(
     () => [...this.entries.values()].filter((e) => e.ranShell && !e.closed).map((e) => e.session.id),
     (id, task) => { const e = this.entries.get(id); if (e && !e.closed) this.broadcast(e, { kind: 'task', task }); },
+    () => [...this.entries.values()].some((e) => e.ranShell && e.running && !e.closed),
   );
   private reaper: NodeJS.Timeout = setInterval(() => void this.reap(), REAP_EVERY_MS);
 
@@ -371,8 +372,9 @@ export class SessionRegistry {
 
   private broadcast(e: Entry, event: AgentEvent) {
     if (event.kind === 'tool.start' && event.name === 'Bash') e.ranShell = true;
-    // The CLI restarted and clients drop their task list; detached commands live on, so the next scan reports them again.
-    if (event.kind === 'task.reset') this.detached.forget(e.session.id);
+    // The CLI restarted and clients drop their task list; detached commands live on, so a new scan reports them again.
+    if (event.kind === 'task.reset') { this.detached.forget(e.session.id); if (e.ranShell) this.detached.scanSoon(); }
+    if (event.kind === 'result' && e.ranShell) this.detached.scanSoon();
     if (event.kind === 'user' && e.pendingRemote) { event = { ...event, remote: e.pendingRemote }; e.pendingRemote = undefined; }
     const msg: ServerMessage = { sessionId: e.session.id, seq: ++e.seq, ts: Date.now(), event };
     e.lastActivity = msg.ts;

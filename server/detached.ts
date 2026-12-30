@@ -8,7 +8,12 @@ import { describeProcesses, listProcesses, type OsProcess } from './os/processes
  */
 
 export const SESSION_ENV = 'VIBRATO_SESSION_ID';
-const SCAN_EVERY_MS = 4000;
+/** While a turn runs, new commands can appear. */
+const ACTIVE_EVERY_MS = 10_000;
+/** Between turns nothing new appears; a command known to run is only checked for having ended. */
+const IDLE_EVERY_MS = 60_000;
+/** One look after a turn ends, for a command it started last (past MIN_AGE_MS). */
+const SETTLE_MS = 3500;
 /** Younger ones are left out: a helper that is about to exit should not flash in the UI. */
 const MIN_AGE_MS = 2000;
 const KILL_AFTER_MS = 3000;
@@ -38,6 +43,11 @@ export function findDetached(procs: OsProcess[], self: number): Map<string, Set<
   return out;
 }
 
+/** Whether a scan is due: often during a turn, rarely while a found command still runs, otherwise not at all. */
+export function scanDue(turnRunning: boolean, knownCommands: boolean, sinceLastMs: number): boolean {
+  return turnRunning ? sinceLastMs >= ACTIVE_EVERY_MS : knownCommands && sinceLastMs >= IDLE_EVERY_MS;
+}
+
 /** A process and everything below it, children first. */
 export function processTree(procs: OsProcess[], root: number): number[] {
   const out: number[] = [];
@@ -62,14 +72,26 @@ export class DetachedCommands {
   private stopping = new Set<string>();
   private scanning: Promise<void> | null = null;
   private timer: NodeJS.Timeout;
+  private settle: NodeJS.Timeout | null = null;
+  private lastScan = 0;
 
-  /** `sessions`: ids of the sessions worth looking at; no scan runs while there are none. */
-  constructor(private sessions: () => string[], private emit: (sessionId: string, task: TaskInfo) => void) {
-    this.timer = setInterval(() => void this.scan().catch((err) => console.warn(`[vibrato] process scan failed: ${(err as Error).message}`)), SCAN_EVERY_MS);
+  /** `sessions`: ids of the sessions worth looking at; `turnRunning`: whether one of them is in a turn. */
+  constructor(private sessions: () => string[], private emit: (sessionId: string, task: TaskInfo) => void, turnRunning: () => boolean = () => false) {
+    // The tick itself only compares times; the process list is read when a scan is due.
+    this.timer = setInterval(() => { if (scanDue(turnRunning(), this.known.size > 0, Date.now() - this.lastScan)) this.scanQuietly(); }, 5000);
     this.timer.unref();
   }
 
-  close() { clearInterval(this.timer); }
+  close() { clearInterval(this.timer); if (this.settle) clearTimeout(this.settle); }
+
+  /** Look once, shortly: a turn just ended, or the client needs the list again. */
+  scanSoon() {
+    if (this.settle) clearTimeout(this.settle);
+    this.settle = setTimeout(() => { this.settle = null; this.scanQuietly(); }, SETTLE_MS);
+    this.settle.unref();
+  }
+
+  private scanQuietly() { this.scan().catch((err) => console.warn(`[vibrato] process scan failed: ${(err as Error).message}`)); }
 
   /** The client dropped its task list (or the session is gone): report whatever still runs afresh. */
   forget(sessionId: string) { this.known.delete(sessionId); }
@@ -81,6 +103,7 @@ export class DetachedCommands {
   private async scanOnce() {
     const ids = this.sessions();
     if (!ids.length) return;
+    this.lastScan = Date.now();
     const procs = await listProcesses(SESSION_ENV);
     // A failed listing says nothing about what is running.
     if (!procs.length) return;
