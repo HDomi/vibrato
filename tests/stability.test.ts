@@ -19,6 +19,24 @@ async function temporary<T>(run: (dir: string) => Promise<T>) {
   try { return await run(dir); } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
+test('API answers are not kept in the web cache unless the route says so', async () => temporary(async (dir) => {
+  const app = createApp();
+  const get = (path: string, headers = {}) => app.request(`http://127.0.0.1:11398${path}`, { headers: { host: '127.0.0.1:11398', ...headers } });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await writeFile(join(dir, 'icon.png'), png);
+  const raw = `/api/fs/raw?path=${encodeURIComponent(join(dir, 'icon.png'))}`;
+  assert.equal((await get('/api/health')).headers.get('cache-control'), 'no-store');
+  const full = await get(raw);
+  assert.equal(full.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Buffer.from(await full.arrayBuffer()), png);
+  const part = await get(raw, { range: 'bytes=0-3' });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('cache-control'), 'no-store');
+  const icon = await get(`/api/project-icon?path=${encodeURIComponent(dir)}`);
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get('cache-control'), 'private, max-age=300');
+}));
+
 test('HTTP guard rejects cross-site requests, opaque origins and DNS rebinding', async () => {
   const app = createApp();
   const valid = { host: '127.0.0.1:11398' };

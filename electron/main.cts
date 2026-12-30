@@ -33,6 +33,8 @@ const EXPECTED_BUILD = (() => { try { return JSON.parse(fs.readFileSync(path.joi
 app.setName(APP_NAME);
 // Test copies run beside the real app with their own profile (and so their own single-instance lock).
 if (process.env.VIBRATO_USER_DATA) app.setPath('userData', process.env.VIBRATO_USER_DATA);
+// Web cache cap. Every update leaves its old bundles behind, and Chromium's own limit on a large disk is over 1 GB.
+app.commandLine.appendSwitch('disk-cache-size', String(200 * 1024 * 1024));
 
 let server: ChildProcess | null = null;
 let quitting = false;

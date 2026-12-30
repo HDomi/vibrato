@@ -199,7 +199,7 @@ export async function rawFile(p: string, rangeHeader: string | undefined): Promi
     wrap(err, abs);
   }
   const mime = mimeOf(path.extname(abs));
-  const base: Record<string, string> = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' };
+  const base: Record<string, string> = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
   // Served from the app's own origin: an .html/.svg opened as a document must not run script with
   // access to the API. PDFs are exempt because Chromium refuses to render them in sandboxed frames.
   if (mime !== 'application/pdf') base['Content-Security-Policy'] = "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'";

@@ -65,6 +65,8 @@ export function createApp(registry?: SessionRegistry, port = PORT, scheduler?: S
     if (['POST', 'PATCH', 'PUT'].includes(c.req.method) && c.req.path !== '/api/attach' && c.req.path !== '/api/tmp/image' && c.req.path !== '/api/wallpaper/image' && !/^application\/json(?:;|$)/i.test(c.req.header('content-type') ?? '')) return c.json({ error: 'JSON body required', code: 'BAD_REQUEST' }, 415);
     c.header('X-Content-Type-Options', 'nosniff');
     await next();
+    // API answers come from this machine, so Chromium must not keep a second copy on disk. Routes that set their own policy keep it.
+    if (c.req.path.startsWith('/api/') && !c.res.headers.has('cache-control')) c.header('Cache-Control', 'no-store');
     if (c.res.headers.get('content-type')?.includes('text/html') && !c.res.headers.has('content-security-policy')) c.header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
   });
   app.use('/api/attach', bodyLimit({ maxSize: 32 * 1024 * 1024 }));
@@ -116,7 +118,7 @@ export function createApp(registry?: SessionRegistry, port = PORT, scheduler?: S
   app.get('/api/image/png', async (c) => {
     const n = (k: string) => { const v = Number(c.req.query(k)); return Number.isInteger(v) && v > 0 && v <= 30000 ? v : undefined; };
     const png = await renderPng(c.req.query('path') ?? '', { width: n('width'), height: n('height'), fit: n('fit') });
-    return new Response(new Uint8Array(png), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' } });
+    return new Response(new Uint8Array(png), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
   });
   app.post('/api/image/convert', async (c) => {
     const b = await c.req.json<{ path: string; dest: string; format: string; width?: number; height?: number; quality?: number; overwrite?: boolean }>();
